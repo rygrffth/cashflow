@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { PlusCircle, Calendar, Tag, CreditCard, PenTool, CheckCircle, Loader2, ChevronDown, ChevronUp, BookmarkPlus, RotateCcw, X as CloseIcon } from 'lucide-react';
 import { KATEGORI_OPTIONS } from '@/config/categories';
 import CurrencyInput from '@/components/CurrencyInput';
+import ReceiptOcrScanner from '@/components/ReceiptOcrScanner';
 
 interface FormProps {
   saldoBank: number;
@@ -348,6 +349,22 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Receipt / QRIS OCR Scanner */}
+        {tipe !== 'Transfer' && (
+          <ReceiptOcrScanner
+            onApplyResult={(res) => {
+              setTipe('Pengeluaran');
+              if (res.nominal) setNominal(res.nominal);
+              if (res.tanggal) setTanggal(res.tanggal);
+              if (res.kategori && KATEGORI_OPTIONS.includes(res.kategori)) {
+                setKategori(res.kategori);
+              }
+              if (res.sumber) setSumber(res.sumber);
+              if (res.catatan) setCatatan(res.catatan);
+            }}
+          />
+        )}
+
         {/* Quick Favorite Presets (1-Tap Fill & Custom Management) */}
         {tipe !== 'Transfer' && (
           <div className="space-y-2 p-3 bg-slate-900/60 rounded-xl border border-slate-800/80">
