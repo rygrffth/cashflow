@@ -119,33 +119,31 @@ function parseTransaction(body: string, subject: string) {
 
   if (nominal <= 0) return null;
 
-  // 2. Extract Date
-  let tanggal = new Date().toISOString().split('T')[0];
-  let tglMatch = body.match(/Tanggal\s*(\d{1,2}\s+\w+\s+\d{4})/i)
-    || body.match(/(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Sep|Okt|Nov|Des)\s+\d{4})/i)
-    || body.match(/(\d{1,2}\s+(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+\d{4})/i);
+  // 2. Extract Date (supports both space and hyphen separators like "02-Des-2026" or "2 Des 2026")
+  let tanggal = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().split('T')[0];
+  let tglMatch = body.match(/Tanggal\s*(\d{1,2}[\s-]+\w+[\s-]+\d{4})/i)
+    || body.match(/(\d{1,2}[\s-]+(?:Jan|Feb|Mar|Apr|Mei|Jun|Jul|Agu|Ags|Sep|Okt|Nov|Des)[\s-]+\d{4})/i)
+    || body.match(/(\d{1,2}[\s-]+(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)[\s-]+\d{4})/i);
 
   if (tglMatch) {
     try {
-      let rawTgl = tglMatch[1];
+      const rawTgl = tglMatch[1];
       const bulanMap: { [key: string]: string } = {
-        januari: 'Jan', februari: 'Feb', maret: 'Mar', april: 'Apr',
-        mei: 'May', juni: 'Jun', juli: 'Jul', agustus: 'Aug',
-        september: 'Sep', oktober: 'Oct', november: 'Nov', desember: 'Dec',
-        jan: 'Jan', feb: 'Feb', mar: 'Mar', apr: 'Apr', jun: 'Jun', jul: 'Jul',
-        agu: 'Aug', sep: 'Sep', okt: 'Oct', nov: 'Nov', des: 'Dec'
+        januari: '01', februari: '02', maret: '03', april: '04',
+        mei: '05', juni: '06', juli: '07', agustus: '08',
+        september: '09', oktober: '10', november: '11', desember: '12',
+        jan: '01', feb: '02', mar: '03', apr: '04', jun: '06', jul: '07',
+        agu: '08', ags: '08', sep: '09', okt: '10', nov: '11', des: '12',
+        may: '05', aug: '08', oct: '10', dec: '12'
       };
-
-      const sortedKeys = Object.keys(bulanMap).sort((a, b) => b.length - a.length);
-      sortedKeys.forEach(idBln => {
-        const regex = new RegExp(`\\b${idBln}\\b`, 'gi');
-        rawTgl = rawTgl.replace(regex, bulanMap[idBln]);
-      });
-
-      const parsedDate = new Date(rawTgl);
-      if (!isNaN(parsedDate.getTime())) {
-        const offset = parsedDate.getTimezoneOffset() * 60000;
-        tanggal = new Date(parsedDate.getTime() - offset).toISOString().split('T')[0];
+      const parts = rawTgl.trim().split(/[\s-]+/);
+      if (parts.length === 3) {
+        const day = parts[0].padStart(2, '0');
+        const month = bulanMap[parts[1].toLowerCase()];
+        const year = parts[2];
+        if (month && /^\d{4}$/.test(year)) {
+          tanggal = `${year}-${month}-${day}`;
+        }
       }
     } catch (e) {
       // Use fallback
@@ -167,6 +165,7 @@ function parseTransaction(body: string, subject: string) {
   if (isBNI) {
     const isLifeGoals = /Life\s*Goals/i.test(body) || /Life\s*Goals/i.test(subject);
     const isQRIS = /bayar\s*pakai\s*QRIS|Jenis\s*transaksi\s*QRIS/i.test(body);
+    const isTransfer = /transfer\s*berhasil|transfer\s*uang/i.test(subject + ' ' + body);
 
     if (isLifeGoals) {
       const lifeGoalsMatch = body.match(/Rekening\s*Life\s*Goals\s+([A-Za-z0-9\s,.\-&'/()]+?)(?:\s+\d{8,}|\s+Sumber\s*dana)/i);
@@ -176,14 +175,27 @@ function parseTransaction(body: string, subject: string) {
         penerima = 'Setoran Life Goals (BNI)';
       }
     } else {
+      const bniTransferBankMatch = body.match(/Penerima\s+([A-Za-z0-9\s,.\-&'/()]+?)\s+(BANK\s+[A-Za-z0-9\s]+?|BNI|BCA|BRI|MANDIRI|BSI|CIMB(?:\s+NIAGA)?|PERMATA|DANAMON|BTN|OCBC(?:\s+NISP)?|MEGA|PANIN|SEABANK|JAGO|NEO|BLU|GOPAY|OVO|DANA|SHOPEEPAY|LINKAJA)\s*[•·]\s*[\d*]+/i);
+      const bniTransferBulletMatch = body.match(/Penerima\s+([A-Za-z0-9\s,.\-&'/()]+?)\s*[•·]\s*[\d*]+/i);
       const bniPenerimaMatch = body.match(/Penerima\s+([\w\s,.\-&'/()]+?)(?:\s+\w+,\s*\d{5},\s*ID|\s+Sumber\s*dana)/i)
         || body.match(/Penerima\s+([\w\s,.\-&'/()]{2,60}?)(?:\s+Sumber|\s+Tanggal|\s+Detail)/i);
 
-      if (bniPenerimaMatch) {
+      if (bniTransferBankMatch) {
+        const namaPenerima = bniTransferBankMatch[1].trim();
+        const bankTujuan = bniTransferBankMatch[2].trim();
+        penerima = isTransfer
+          ? `Transfer: ${namaPenerima} (${bankTujuan})`
+          : `${namaPenerima} (${bankTujuan})`;
+      } else if (bniTransferBulletMatch) {
+        const namaPenerima = bniTransferBulletMatch[1].trim();
+        penerima = isTransfer ? `Transfer: ${namaPenerima}` : namaPenerima;
+      } else if (bniPenerimaMatch) {
         const namaMerchant = bniPenerimaMatch[1].trim();
-        penerima = isQRIS ? `QRIS: ${namaMerchant}` : namaMerchant;
+        penerima = isQRIS ? `QRIS: ${namaMerchant}` : (isTransfer ? `Transfer: ${namaMerchant}` : namaMerchant);
       } else if (isQRIS) {
         penerima = 'QRIS wondr BNI';
+      } else if (isTransfer) {
+        penerima = 'Transfer wondr BNI';
       }
     }
   } else {
@@ -224,7 +236,7 @@ function parseTransaction(body: string, subject: string) {
   // 5. Determine Transaction Type (Tipe)
   let tipe = 'Pengeluaran';
   const isLifeGoalsTx = /Life\s*Goals/i.test(body) || /Life\s*Goals/i.test(subject);
-  const outKeywords = ["Pembayaran", "Debit", "Transfer Keluar", "Tarik", "Top-up", "Top Up", "Bayar", "QRIS", "Setoran", "Life Goals"];
+  const outKeywords = ["Pembayaran", "Debit", "Transfer Keluar", "Transfer berhasil", "transfer uang", "Tarik", "Top-up", "Top Up", "Bayar", "QRIS", "Setoran", "Life Goals"];
   const inKeywords = ["Kredit", "Transfer Masuk", "Terima Transfer", "Dana Masuk", "Uang Masuk", "Setoran Masuk"];
 
   if (isLifeGoalsTx) {
@@ -235,23 +247,23 @@ function parseTransaction(body: string, subject: string) {
     tipe = 'Pemasukan';
   }
 
-  // 6. Smart Category Detection
+  // 6. Smart Category Detection (use penerima + subject to avoid matching legal disclaimer footers)
   let kategori = 'Lainnya';
-  const lowerDesc = (penerima + ' ' + body).toLowerCase();
+  const lowerDesc = (penerima + ' ' + subject).toLowerCase();
 
   if (isLifeGoalsTx || /life\s*goals|menabung|nabung/i.test(lowerDesc)) {
     kategori = 'Menabung';
-  } else if (/pisang|mie|ayam|nasi|resto|warung|cafe|kopi|coffee|food|bakso|sate|makan|dapur|burger|pizza|martabak|roti|kuliner|snack/i.test(lowerDesc)) {
+  } else if (/\b(pisang|mie|ayam|nasi|resto|warung|cafe|kopi|coffee|food|bakso|sate|makan|dapur|burger|pizza|martabak|roti|kuliner|snack)\b/i.test(lowerDesc)) {
     kategori = 'Makan';
-  } else if (/spbu|pertamina|shell|bp-akr|bensin|parkir|toll|tol\b|transport|grab|gojek|maxim/i.test(lowerDesc)) {
+  } else if (/\b(spbu|pertamina|shell|bp-akr|bensin|parkir|toll|tol|transport|grab|gojek|maxim)\b/i.test(lowerDesc)) {
     kategori = 'Bensin / Mobilitas';
-  } else if (/shopee|spay|tokopedia|lazada|tiktok|blibli/i.test(lowerDesc)) {
+  } else if (/\b(shopee|spay|tokopedia|lazada|tiktok|blibli)\b/i.test(lowerDesc)) {
     kategori = 'SPay';
-  } else if (/kos\b|kost\b|kontrakan/i.test(lowerDesc)) {
+  } else if (/\b(kos|kost|kontrakan)\b/i.test(lowerDesc)) {
     kategori = 'Kos';
-  } else if (/pln|listrik|pdam|wifi|indihome|pulsa|telkomsel|indosat|xl|tri|smartfren/i.test(lowerDesc)) {
+  } else if (/\b(pln|listrik|pdam|wifi|indihome|pulsa|telkomsel|indosat|xl|tri|smartfren)\b/i.test(lowerDesc)) {
     kategori = 'Bulanan';
-  } else if (/netflix|spotify|bioskop|cinema|xxi|cgv|steam|playstation|game/i.test(lowerDesc)) {
+  } else if (/\b(netflix|spotify|bioskop|cinema|xxi|cgv|steam|playstation|game)\b/i.test(lowerDesc)) {
     kategori = 'Hiburan';
   }
 

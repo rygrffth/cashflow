@@ -451,48 +451,63 @@ export default function BudgetPage() {
                     <span className="text-slate-300">{pct.toFixed(1)}% Terkumpul</span>
                   </div>
 
-                  {/* Setor/Tarik Buttons */}
-                  {item.status !== 'Selesai' && (
+                  {/* Setor/Tarik Buttons — Tarik tetap tersedia meski status sudah 'Selesai' selama ada dana terkumpul */}
+                  {(item.status !== 'Selesai' || current > 0) && (
                     <div className="flex gap-2 pt-2 border-t border-slate-800/40">
-                      <button
-                        onClick={() => {
-                          if (isFormOpen && activeForm?.type === 'setor') setActiveForm(null);
-                          else {
-                            setActiveForm({ id: item.id, type: 'setor' });
-                            setTxnNominal('');
-                            setTxnCatatan('');
-                          }
-                        }}
-                        className="flex-1 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-bold rounded-lg border border-emerald-500/20 flex items-center justify-center gap-1 transition"
-                      >
-                        <ArrowUpRight className="w-3.5 h-3.5" /> Nabung (Setor)
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (isFormOpen && activeForm?.type === 'tarik') setActiveForm(null);
-                          else {
-                            setActiveForm({ id: item.id, type: 'tarik' });
-                            setTxnNominal('');
-                            setTxnCatatan('');
-                          }
-                        }}
-                        className="flex-1 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold rounded-lg border border-rose-500/20 flex items-center justify-center gap-1 transition"
-                      >
-                        <ArrowDownLeft className="w-3.5 h-3.5" /> Tarik
-                      </button>
+                      {item.status !== 'Selesai' && (
+                        <button
+                          onClick={() => {
+                            if (isFormOpen && activeForm?.type === 'setor') setActiveForm(null);
+                            else {
+                              setActiveForm({ id: item.id, type: 'setor' });
+                              setTxnNominal('');
+                              setTxnCatatan('');
+                            }
+                          }}
+                          className="flex-1 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-bold rounded-lg border border-emerald-500/20 flex items-center justify-center gap-1 transition cursor-pointer"
+                        >
+                          <ArrowUpRight className="w-3.5 h-3.5" /> Nabung (Setor)
+                        </button>
+                      )}
+                      {current > 0 && (
+                        <button
+                          onClick={() => {
+                            if (isFormOpen && activeForm?.type === 'tarik') setActiveForm(null);
+                            else {
+                              setActiveForm({ id: item.id, type: 'tarik' });
+                              setTxnNominal('');
+                              setTxnCatatan('');
+                            }
+                          }}
+                          className="flex-1 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold rounded-lg border border-rose-500/20 flex items-center justify-center gap-1 transition cursor-pointer"
+                        >
+                          <ArrowDownLeft className="w-3.5 h-3.5" /> Tarik Dana
+                        </button>
+                      )}
                     </div>
                   )}
 
                   {/* Setor/Tarik Inline Form */}
                   {activeForm && activeForm.id === item.id && (
                     <div className="p-4 bg-slate-950/60 border border-slate-800 rounded-xl space-y-3 animate-fadeIn">
-                      <h4 className="text-xs font-extrabold text-slate-300 flex items-center gap-1.5">
-                        {activeForm.type === 'setor' ? (
-                          <span className="text-emerald-400 flex items-center gap-1">📈 Setor ke {item.nama}</span>
-                        ) : (
-                          <span className="text-rose-400 flex items-center gap-1">📉 Tarik dari {item.nama}</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <h4 className="text-xs font-extrabold text-slate-300 flex items-center gap-1.5">
+                          {activeForm.type === 'setor' ? (
+                            <span className="text-emerald-400 flex items-center gap-1">📈 Setor ke {item.nama}</span>
+                          ) : (
+                            <span className="text-rose-400 flex items-center gap-1">📉 Tarik dari {item.nama}</span>
+                          )}
+                        </h4>
+                        {activeForm.type === 'tarik' && current > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTxnNominal(String(current))}
+                            className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[10px] font-bold transition cursor-pointer"
+                          >
+                            Tarik Semua {isUnlocked ? `(Rp ${current.toLocaleString('id-ID')})` : ''}
+                          </button>
                         )}
-                      </h4>
+                      </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                         <div className="flex flex-col gap-1">
@@ -507,7 +522,7 @@ export default function BudgetPage() {
 
                         <div className="flex flex-col gap-1">
                           <label className="text-[10px] text-slate-400 font-semibold flex justify-between">
-                            <span>Sumber Rekening</span>
+                            <span>{activeForm.type === 'setor' ? 'Sumber Rekening' : 'Cairkan Ke'}</span>
                             {activeForm.type === 'setor' && (
                               <span className="text-[9px] text-emerald-400 font-normal">
                                 Tersedia: Rp {(txnSumber === 'Bank' ? saldoBank : uangCash).toLocaleString('id-ID')}
@@ -539,14 +554,14 @@ export default function BudgetPage() {
                       <div className="flex justify-end gap-2 pt-2">
                         <button
                           onClick={() => setActiveForm(null)}
-                          className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded text-[11px]"
+                          className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded text-[11px] cursor-pointer"
                         >
                           Batal
                         </button>
                         <button
                           disabled={txnLoading}
                           onClick={() => handleTransaction(item.id, current, target, item.nama)}
-                          className={`px-3 py-1 rounded text-[11px] font-bold text-slate-950 ${activeForm.type === 'setor' ? 'bg-emerald-400 hover:bg-emerald-500' : 'bg-rose-400 hover:bg-rose-500'}`}
+                          className={`px-3 py-1 rounded text-[11px] font-bold text-slate-950 cursor-pointer ${activeForm.type === 'setor' ? 'bg-emerald-400 hover:bg-emerald-500' : 'bg-rose-400 hover:bg-rose-500'}`}
                         >
                           {txnLoading ? 'Menyimpan...' : 'Konfirmasi'}
                         </button>
