@@ -25,7 +25,8 @@ async function preprocessReceiptImage(file: File): Promise<string> {
     img.onload = () => {
       try {
         const minWidth = 1000;
-        const maxWidth = 1800;
+        const maxWidth = 1600;
+        const maxHeight = 2400;
         let targetWidth = img.width;
         let targetHeight = img.height;
 
@@ -37,6 +38,12 @@ async function preprocessReceiptImage(file: File): Promise<string> {
           const scale = maxWidth / targetWidth;
           targetWidth = maxWidth;
           targetHeight = Math.round(img.height * scale);
+        }
+
+        if (targetHeight > maxHeight) {
+          const scale = maxHeight / targetHeight;
+          targetHeight = maxHeight;
+          targetWidth = Math.round(targetWidth * scale);
         }
 
         const canvas = document.createElement('canvas');
@@ -95,7 +102,8 @@ export default function ReceiptOcrScanner({ onApplyResult }: ReceiptOcrScannerPr
   const [showRawText, setShowRawText] = useState(false);
 
   const processFile = async (file: File) => {
-    if (!file.type.startsWith('image/')) {
+    const isImageMime = file.type ? file.type.startsWith('image/') : /\.(png|jpe?g|webp|heic|heif|gif|bmp)$/i.test(file.name);
+    if (!isImageMime) {
       setScanError('⚠️ File harus berupa gambar (JPG, PNG, WEBP).');
       return;
     }
@@ -178,6 +186,13 @@ export default function ReceiptOcrScanner({ onApplyResult }: ReceiptOcrScannerPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Revoke object URL on unmount / preview change to avoid memory leaks on mobile Safari
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   const handleReset = () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
@@ -221,7 +236,7 @@ export default function ReceiptOcrScanner({ onApplyResult }: ReceiptOcrScannerPr
             type="button"
             disabled={scanning}
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-[11px] font-bold transition cursor-pointer disabled:opacity-50 active:scale-95"
+            className="flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 text-xs sm:text-[11px] font-bold transition cursor-pointer disabled:opacity-50 active:scale-95 touch-manipulation"
           >
             {scanning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
             <span>{scanning ? 'Memindai...' : previewUrl ? 'Scan Ulang' : 'Pilih Foto'}</span>
@@ -231,10 +246,10 @@ export default function ReceiptOcrScanner({ onApplyResult }: ReceiptOcrScannerPr
             <button
               type="button"
               onClick={handleReset}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700 transition cursor-pointer"
+              className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700 transition active:scale-95 cursor-pointer touch-manipulation"
               title="Hapus hasil scan"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -313,14 +328,14 @@ export default function ReceiptOcrScanner({ onApplyResult }: ReceiptOcrScannerPr
 
               {/* Candidate nominal selector if multiple numbers detected */}
               {parsedResult.candidates.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[10px] text-slate-400">Opsi angka:</span>
                   {parsedResult.candidates.map((amt) => (
                     <button
                       key={amt}
                       type="button"
                       onClick={() => onApplyResult({ nominal: String(amt) })}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border transition cursor-pointer ${
+                      className={`px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-mono font-semibold border transition active:scale-95 cursor-pointer touch-manipulation ${
                         amt === parsedResult.nominal
                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                           : 'bg-slate-800 text-slate-300 border-slate-700 hover:border-indigo-400'
