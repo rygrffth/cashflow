@@ -23,7 +23,7 @@ jobs:
           node-version: '22'
 
       - name: Install lightweight sync dependencies
-        run: npm install --no-save imapflow @supabase/supabase-js
+        run: npm install --no-save imapflow
 
       - name: Run Gmail to Supabase Auto-Sync
         env:

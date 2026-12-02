@@ -1,5 +1,4 @@
 import { ImapFlow } from 'imapflow';
-import { createClient } from '@supabase/supabase-js';
 
 const GMAIL_USER = (process.env.GMAIL_USER || '').trim();
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
@@ -278,7 +277,7 @@ async function main() {
     process.exit(1);
   }
 
-  console.log(`🔄 Starting Gmail Auto-Sync for ${GMAIL_USER} (limit: ${SYNC_LIMIT})...`);
+  console.log(`🔄 Starting Gmail Auto-Sync on Node ${process.version} for ${GMAIL_USER} (limit: ${SYNC_LIMIT})...`);
 
   const client = new ImapFlow({
     host: 'imap.gmail.com',
@@ -347,17 +346,40 @@ async function main() {
     return;
   }
 
-  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+  const minDate = parsedTransactions
+    .map((tx) => tx.tanggal)
+    .filter(Boolean)
+    .sort()[0];
 
-  const { data: existingTx, error: fetchErr } = await supabase
-    .from('transaksi')
-    .select('nominal, tanggal, catatan');
+  const baseRestUrl = `${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/transaksi`;
+  const supabaseHeaders = {
+    apikey: SUPABASE_KEY,
+    Authorization: `Bearer ${SUPABASE_KEY}`,
+    'Content-Type': 'application/json'
+  };
 
-  if (fetchErr) {
-    throw new Error(`Supabase fetch error: ${fetchErr.message}`);
+  const queryParams = new URLSearchParams({
+    select: 'nominal,tanggal,catatan',
+    order: 'tanggal.desc,id.desc',
+    limit: '1000'
+  });
+  if (minDate) {
+    queryParams.set('tanggal', `gte.${minDate}`);
   }
 
-  const knownList = [...(existingTx || [])];
+  const fetchRes = await fetch(`${baseRestUrl}?${queryParams.toString()}`, {
+    method: 'GET',
+    headers: supabaseHeaders
+  });
+
+  if (!fetchRes.ok) {
+    const errText = await fetchRes.text();
+    throw new Error(`Supabase fetch error (${fetchRes.status}): ${errText}`);
+  }
+
+  const existingTx = await fetchRes.json();
+
+  const knownList = [...(Array.isArray(existingTx) ? existingTx : [])];
   const newRows = [];
   let skippedCount = 0;
 
@@ -386,9 +408,18 @@ async function main() {
   }
 
   if (newRows.length > 0) {
-    const { error: insertErr } = await supabase.from('transaksi').insert(newRows);
-    if (insertErr) {
-      throw new Error(`Supabase insert error: ${insertErr.message}`);
+    const insertRes = await fetch(baseRestUrl, {
+      method: 'POST',
+      headers: {
+        ...supabaseHeaders,
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify(newRows)
+    });
+
+    if (!insertRes.ok) {
+      const errText = await insertRes.text();
+      throw new Error(`Supabase insert error (${insertRes.status}): ${errText}`);
     }
     console.log(`✅ Successfully imported ${newRows.length} new transaction(s)! (Skipped ${skippedCount} duplicate(s))`);
     for (const r of newRows) {
