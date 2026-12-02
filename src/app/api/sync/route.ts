@@ -175,10 +175,16 @@ function parseTransaction(body: string, subject: string) {
         penerima = 'Setoran Life Goals (BNI)';
       }
     } else {
-      const bniTransferBankMatch = body.match(/Penerima\s+([A-Za-z0-9\s,.\-&'/()]+?)\s+(BANK\s+[A-Za-z0-9\s]+?|BNI|BCA|BRI|MANDIRI|BSI|CIMB(?:\s+NIAGA)?|PERMATA|DANAMON|BTN|OCBC(?:\s+NISP)?|MEGA|PANIN|SEABANK|JAGO|NEO|BLU|GOPAY|OVO|DANA|SHOPEEPAY|LINKAJA)\s*[•·]\s*[\d*]+/i);
-      const bniTransferBulletMatch = body.match(/Penerima\s+([A-Za-z0-9\s,.\-&'/()]+?)\s*[•·]\s*[\d*]+/i);
-      const bniPenerimaMatch = body.match(/Penerima\s+([\w\s,.\-&'/()]+?)(?:\s+\w+,\s*\d{5},\s*ID|\s+Sumber\s*dana)/i)
-        || body.match(/Penerima\s+([\w\s,.\-&'/()]{2,60}?)(?:\s+Sumber|\s+Tanggal|\s+Detail)/i);
+      const penerimaSegment =
+        body.match(/Penerima\s+([\s\S]+?)(?:\s+Sumber\s*dana|\s+Tanggal\s*&\s*waktu|\s+Detail)/i)?.[1]?.trim() || '';
+
+      const bniTransferBankMatch = penerimaSegment.match(
+        /^([A-Za-z0-9\s,.\-&'/()]+?)\s+(BANK\s+[A-Za-z0-9\s]+?|BNI|BCA|BRI|MANDIRI|BSI|CIMB(?:\s+NIAGA)?|PERMATA|DANAMON|BTN|OCBC(?:\s+NISP)?|MEGA|PANIN|SEABANK|JAGO|NEO|BLU|GOPAY|OVO|DANA|SHOPEEPAY|LINKAJA)\s*[•·]\s*[\d*]+/i
+      );
+      const bniTransferBulletMatch = penerimaSegment.match(/^([A-Za-z0-9\s,.\-&'/()]+?)\s*[•·]\s*[\d*]+/i);
+      const bniQrisMerchantMatch = penerimaSegment.match(
+        /^([\w\s,.\-&'/()]+?)(?:\s+(?:(?:JAKARTA|TANGERANG|BEKASI|BOGOR|DEPOK|KAB\.?|KOTA)\s+)?[A-Za-z.-]+,\s*\d{5},\s*ID)?$/i
+      );
 
       if (bniTransferBankMatch) {
         const namaPenerima = bniTransferBankMatch[1].trim();
@@ -189,9 +195,11 @@ function parseTransaction(body: string, subject: string) {
       } else if (bniTransferBulletMatch) {
         const namaPenerima = bniTransferBulletMatch[1].trim();
         penerima = isTransfer ? `Transfer: ${namaPenerima}` : namaPenerima;
-      } else if (bniPenerimaMatch) {
-        const namaMerchant = bniPenerimaMatch[1].trim();
+      } else if (bniQrisMerchantMatch && bniQrisMerchantMatch[1].trim()) {
+        const namaMerchant = bniQrisMerchantMatch[1].trim();
         penerima = isQRIS ? `QRIS: ${namaMerchant}` : (isTransfer ? `Transfer: ${namaMerchant}` : namaMerchant);
+      } else if (penerimaSegment) {
+        penerima = isQRIS ? `QRIS: ${penerimaSegment}` : penerimaSegment;
       } else if (isQRIS) {
         penerima = 'QRIS wondr BNI';
       } else if (isTransfer) {
@@ -253,7 +261,7 @@ function parseTransaction(body: string, subject: string) {
 
   if (isLifeGoalsTx || /life\s*goals|menabung|nabung/i.test(lowerDesc)) {
     kategori = 'Menabung';
-  } else if (/\b(pisang|mie|ayam|nasi|resto|warung|cafe|kopi|coffee|food|bakso|sate|makan|dapur|burger|pizza|martabak|roti|kuliner|snack)\b/i.test(lowerDesc)) {
+  } else if (/\b(pisang|mie|ayam|nasi|resto|warung|cafe|kopi|coffee|food|bakso|sate|makan|dapur|burger|pizza|martabak|roti|kuliner|snack|dimsum|seblak|soto|geprek|pecel|padang|ramen|sushi|boba|tea)(?:\b|\d)/i.test(lowerDesc)) {
     kategori = 'Makan';
   } else if (/\b(spbu|pertamina|shell|bp-akr|bensin|parkir|toll|tol|transport|grab|gojek|maxim)\b/i.test(lowerDesc)) {
     kategori = 'Bensin / Mobilitas';
