@@ -16,9 +16,10 @@ export default function PiutangPage() {
   // Add Piutang Form States
   const [nama, setNama] = useState('');
   const [nominal, setNominal] = useState<string>('');
-  const [sumber, setSumber] = useState<'Bank' | 'Cash'>('Bank');
+  const [sumber, setSumber] = useState<'Bank' | 'Cash' | 'E-Wallet'>('Bank');
   const [saldoBank, setSaldoBank] = useState<number>(0);
   const [uangCash, setUangCash] = useState<number>(0);
+  const [saldoEwallet, setSaldoEwallet] = useState<number>(0);
   const [tenggat, setTenggat] = useState(() => {
     const nextWeek = new Date();
     nextWeek.setDate(nextWeek.getDate() + 7);
@@ -31,7 +32,7 @@ export default function PiutangPage() {
 
   // Pelunasan modal/inline state
   const [lunasTarget, setLunasTarget] = useState<any | null>(null);
-  const [sumberKembali, setSumberKembali] = useState<'Bank' | 'Cash'>('Bank');
+  const [sumberKembali, setSumberKembali] = useState<'Bank' | 'Cash' | 'E-Wallet'>('Bank');
   const [editingPiutang, setEditingPiutang] = useState<any | null>(null);
 
   const fetchPiutang = useCallback(async (isSilent = false) => {
@@ -57,6 +58,7 @@ export default function PiutangPage() {
         const balances = computeFinancialBalances(txnRes.data);
         setSaldoBank(balances.saldoBank);
         setUangCash(balances.uangCash);
+        setSaldoEwallet(balances.saldoEwallet);
       }
     } catch (e: any) {
       console.error(e);
@@ -87,7 +89,7 @@ export default function PiutangPage() {
       const parsedNominal = Number(nominal);
 
       // Check balance sufficiency before lending funds
-      const available = sumber === 'Bank' ? saldoBank : uangCash;
+      const available = sumber === 'Bank' ? saldoBank : sumber === 'Cash' ? uangCash : saldoEwallet;
       if (parsedNominal > available) {
         setFormError(`⚠️ Saldo ${sumber} tidak mencukupi untuk meminjamkan piutang!\nSaldo saat ini: Rp ${available.toLocaleString('id-ID')}\nNominal piutang: Rp ${parsedNominal.toLocaleString('id-ID')}`);
         setFormLoading(false);
@@ -462,11 +464,12 @@ export default function PiutangPage() {
                     <label className="text-[10px] font-semibold text-slate-400">Sumber Dana</label>
                     <select
                       value={sumber}
-                      onChange={e => setSumber(e.target.value as 'Bank' | 'Cash')}
+                      onChange={e => setSumber(e.target.value as 'Bank' | 'Cash' | 'E-Wallet')}
                       className="bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-white focus:outline-none"
                     >
                       <option value="Bank">Bank (Rp {saldoBank.toLocaleString('id-ID')})</option>
                       <option value="Cash">Cash (Rp {uangCash.toLocaleString('id-ID')})</option>
+                      <option value="E-Wallet">E-Wallet (Rp {saldoEwallet.toLocaleString('id-ID')})</option>
                     </select>
                   </div>
 
@@ -520,11 +523,12 @@ export default function PiutangPage() {
               <label className="text-[10px] font-semibold text-slate-400">Masuk ke Rekening Mana?</label>
               <select
                 value={sumberKembali}
-                onChange={e => setSumberKembali(e.target.value as 'Bank' | 'Cash')}
+                onChange={e => setSumberKembali(e.target.value as 'Bank' | 'Cash' | 'E-Wallet')}
                 className="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white focus:outline-none"
               >
                 <option value="Bank">Bank / ATM</option>
                 <option value="Cash">Uang Cash</option>
+                <option value="E-Wallet">E-Wallet</option>
               </select>
             </div>
 

@@ -311,6 +311,72 @@ function buildTxFingerprint(tx) {
   return `${tgl}|${nom}|${note}`;
 }
 
+const DEFAULT_MERCHANT_RULES = [
+  {
+    id: 'default-haqi-kos',
+    keyword: 'HAQI',
+    kategori: 'Kos',
+    tipe: 'Pengeluaran',
+    custom_catatan: 'Bayar Kos'
+  }
+];
+
+function applyEwalletAndMerchantRules(row, rules, ewalletTopupAsTransfer) {
+  let result = { ...row };
+
+  // 1. Auto-convert E-Wallet Top-up (ShopeePay / GoPay / OVO / DANA / LinkAja) to Transfer Bank -> E-Wallet
+  if (
+    ewalletTopupAsTransfer &&
+    /\btop-?up\s+(?:shopeepay|gopay|ovo|dana|linkaja|isaku)\b/i.test(result.catatan || '')
+  ) {
+    result = {
+      ...result,
+      tipe: 'Transfer',
+      kategori: 'Transfer Aset',
+      sumber: 'Bank',
+      tujuan_sumber: 'E-Wallet'
+    };
+  }
+
+  // 2. Apply user custom merchant rules (highest priority)
+  const haystack = (result.catatan || '').toLowerCase();
+  if (haystack && Array.isArray(rules)) {
+    for (const rule of rules) {
+      const keywords = (rule.keyword || '')
+        .split(',')
+        .map((k) => k.trim().toLowerCase())
+        .filter(Boolean);
+      if (keywords.length === 0) continue;
+
+      if (keywords.some((kw) => haystack.includes(kw))) {
+        const timeMatch = (result.catatan || '').match(/^(\[\d{2}:\d{2}:\d{2}\])\s*/);
+        const timePrefix = timeMatch ? `${timeMatch[1]} ` : '';
+        const nextCatatan = rule.custom_catatan?.trim()
+          ? `${timePrefix}${rule.custom_catatan.trim()}`
+          : result.catatan;
+        const nextTipe = rule.tipe || result.tipe;
+        const nextKategori = nextTipe === 'Transfer' ? 'Transfer Aset' : (rule.kategori || result.kategori);
+        const nextSumber = rule.sumber || result.sumber || 'Bank';
+        const nextTujuan = nextTipe === 'Transfer'
+          ? (rule.tujuan_sumber || result.tujuan_sumber || (nextSumber === 'Bank' ? 'E-Wallet' : 'Bank'))
+          : undefined;
+
+        result = {
+          ...result,
+          kategori: nextKategori,
+          tipe: nextTipe,
+          sumber: nextSumber,
+          tujuan_sumber: nextTujuan,
+          catatan: nextCatatan
+        };
+        break;
+      }
+    }
+  }
+
+  return result;
+}
+
 async function upsertSupabaseSetting(settingsRestUrl, headers, key, jsonVal) {
   const serialized = JSON.stringify(jsonVal);
   const checkRes = await fetch(`${settingsRestUrl}?select=key&key=eq.${encodeURIComponent(key)}&limit=1`, {
@@ -428,9 +494,9 @@ async function main() {
     'Content-Type': 'application/json'
   };
 
-  // 1. Fetch existing queue & dismissed fingerprints from settings
+  // 1. Fetch existing queue, dismissed fingerprints, merchant rules & e-wallet mode from settings
   const settingsRes = await fetch(
-    `${settingsRestUrl}?select=key,value&key=in.(gmail_sync_queue,gmail_sync_dismissed)`,
+    `${settingsRestUrl}?select=key,value&key=in.(gmail_sync_queue,gmail_sync_dismissed,gmail_merchant_rules,ewallet_topup_as_transfer)`,
     { method: 'GET', headers: supabaseHeaders }
   );
   if (!settingsRes.ok) {
@@ -440,7 +506,29 @@ async function main() {
 
   let currentQueue = [];
   let dismissedFingerprints = [];
+  let merchantRules = DEFAULT_MERCHANT_RULES;
+  let hasRulesRow = false;
+  let ewalletTopupAsTransfer = true;
+
   for (const s of Array.isArray(settingsRows) ? settingsRows : []) {
+    if (s.key === 'gmail_merchant_rules') {
+      hasRulesRow = true;
+      if (s.value) {
+        try {
+          const parsed = JSON.parse(s.value);
+          if (Array.isArray(parsed)) merchantRules = parsed;
+        } catch {
+          // keep default
+        }
+      }
+      continue;
+    }
+
+    if (s.key === 'ewallet_topup_as_transfer') {
+      ewalletTopupAsTransfer = s.value !== 'false';
+      continue;
+    }
+
     if (!s.value) continue;
     try {
       const parsed = JSON.parse(s.value);
@@ -450,6 +538,14 @@ async function main() {
       // ignore malformed JSON
     }
   }
+
+  if (!hasRulesRow) {
+    merchantRules = DEFAULT_MERCHANT_RULES;
+  }
+
+  const transformedTransactions = parsedTransactions.map((row) =>
+    applyEwalletAndMerchantRules(row, merchantRules, ewalletTopupAsTransfer)
+  );
 
   const dismissedSet = new Set(dismissedFingerprints);
   const queuedSet = new Set(currentQueue.map((item) => item.id || buildTxFingerprint(item)));
@@ -498,7 +594,7 @@ async function main() {
   let skippedCount = 0;
   const syncedAt = new Date().toISOString();
 
-  for (const row of parsedTransactions) {
+  for (const row of transformedTransactions) {
     const fingerprint = buildTxFingerprint(row);
 
     // Skip if already dismissed by user or already in queue
@@ -531,6 +627,7 @@ async function main() {
         nominal: Number(row.nominal),
         catatan: row.catatan,
         sumber: row.sumber || 'Bank',
+        ...(row.tipe === 'Transfer' ? { tujuan_sumber: row.tujuan_sumber || 'E-Wallet' } : {}),
         synced_at: syncedAt
       };
       newlyQueued.push(pendingItem);

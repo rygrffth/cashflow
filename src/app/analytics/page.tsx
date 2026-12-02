@@ -333,20 +333,21 @@ export default function AnalyticsPage() {
     });
   }, [transactions, graphRange, customStart, customEnd, gajianDate]);
 
-  // 1. Chart: Daily spending trend (Bank vs Cash stacked + Total Line)
+  // 1. Chart: Daily spending trend (Bank vs Cash vs E-Wallet stacked + Total Line)
   const dailyTrendChartData = useMemo(() => {
-    const map: Record<string, { date: string; Bank: number; Cash: number; Total: number }> = {};
+    const map: Record<string, { date: string; Bank: number; Cash: number; 'E-Wallet': number; Total: number }> = {};
 
     chartFilteredData.forEach(t => {
       // Exclude Transfer Aset karena hanya pemindahan bentuk saldo
       if (t.tipe === 'Pengeluaran' && t.kategori !== 'Transfer Aset') {
         const dStr = t.tanggal;
         if (!map[dStr]) {
-          map[dStr] = { date: dStr, Bank: 0, Cash: 0, Total: 0 };
+          map[dStr] = { date: dStr, Bank: 0, Cash: 0, 'E-Wallet': 0, Total: 0 };
         }
         const amt = Number(t.nominal) - (Number(t.titipan) || 0);
         if (t.sumber === 'Bank') map[dStr].Bank += amt;
         else if (t.sumber === 'Cash') map[dStr].Cash += amt;
+        else if (t.sumber === 'E-Wallet') map[dStr]['E-Wallet'] += amt;
         map[dStr].Total += amt;
       }
     });
@@ -380,11 +381,12 @@ export default function AnalyticsPage() {
       .sort((a, b) => b.value - a.value);
   }, [chartFilteredData]);
 
-  // 3. Chart: Cashflow bar (Pemasukan, Pengeluaran Bank, Pengeluaran Cash, Pending)
+  // 3. Chart: Cashflow bar (Pemasukan, Pengeluaran Bank, Cash, E-Wallet, Pending)
   const cashflowChartData = useMemo(() => {
     let pemasukan = 0;
     let bankKeluar = 0;
     let cashKeluar = 0;
+    let ewalletKeluar = 0;
     let pendingKeluar = 0;
 
     chartFilteredData.forEach(t => {
@@ -400,6 +402,7 @@ export default function AnalyticsPage() {
         } else {
           if (t.sumber === 'Bank') bankKeluar += nom;
           else if (t.sumber === 'Cash') cashKeluar += nom;
+          else if (t.sumber === 'E-Wallet') ewalletKeluar += nom;
         }
       }
     });
@@ -408,6 +411,7 @@ export default function AnalyticsPage() {
       { name: 'Pemasukan', Nominal: pemasukan, fill: '#10B981' },
       { name: 'Exp Bank', Nominal: bankKeluar, fill: '#3B82F6' },
       { name: 'Exp Cash', Nominal: cashKeluar, fill: '#F59E0B' },
+      { name: 'Exp E-Wallet', Nominal: ewalletKeluar, fill: '#8B5CF6' },
       { name: 'Pending', Nominal: pendingKeluar, fill: '#EF4444' }
     ];
   }, [chartFilteredData]);
@@ -903,7 +907,8 @@ export default function AnalyticsPage() {
                       />
                       <Legend wrapperStyle={{ fontSize: '10px', paddingTop: '10px' }} />
                       <Bar dataKey="Bank" stackId="a" fill="#3B82F6" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="Cash" stackId="a" fill="#10B981" radius={[2, 2, 0, 0]} />
+                      <Bar dataKey="Cash" stackId="a" fill="#10B981" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="E-Wallet" stackId="a" fill="#8B5CF6" radius={[2, 2, 0, 0]} />
                       <Line type="monotone" dataKey="Total" stroke="#F59E0B" strokeWidth={2.5} dot={{ r: 4 }} />
                       {stats.batasHr > 0 && (
                         <ReferenceLine

@@ -2,16 +2,22 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { RefreshCw, CheckCircle, Loader2, HelpCircle, ChevronDown, ChevronUp, ExternalLink, ShieldCheck, Inbox, Check, X, Clock } from 'lucide-react';
+import { RefreshCw, CheckCircle, Loader2, HelpCircle, ChevronDown, ChevronUp, ExternalLink, ShieldCheck, Inbox, Check, X, Clock, Sparkles, Trash2, Plus, Wallet } from 'lucide-react';
 
 import { KATEGORI_SYNC_OPTIONS as CATEGORIES } from '@/config/categories';
 import CurrencyInput from '@/components/CurrencyInput';
 import {
   PendingGmailTx,
   GmailSyncLastRun,
+  GmailMerchantRule,
+  WalletSource,
   fetchGmailQueueState,
   approvePendingTransactions,
   dismissPendingTransactions,
+  saveMerchantRules,
+  saveEwalletTopupMode,
+  applyMerchantRulesToRow,
+  extractMerchantKeyword,
   formatRelativeTimeID
 } from '@/lib/gmailSyncQueue';
 
@@ -20,13 +26,24 @@ export default function SyncPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [showGuide, setShowGuide] = useState(false);
 
-  // Auto-Sync Inbox Queue state
+  // Auto-Sync Inbox Queue & Merchant Rules state
   const [queueLoading, setQueueLoading] = useState(true);
   const [pendingQueue, setPendingQueue] = useState<PendingGmailTx[]>([]);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [lastRun, setLastRun] = useState<GmailSyncLastRun | null>(null);
   const [selectedQueueIds, setSelectedQueueIds] = useState<string[]>([]);
   const [queueActionLoading, setQueueActionLoading] = useState(false);
+
+  // Merchant Rules & E-Wallet Mode
+  const [merchantRules, setMerchantRules] = useState<GmailMerchantRule[]>([]);
+  const [ewalletTopupAsTransfer, setEwalletTopupAsTransfer] = useState(true);
+  const [showRulesPanel, setShowRulesPanel] = useState(true);
+  const [savingRules, setSavingRules] = useState(false);
+  const [ruleKeyword, setRuleKeyword] = useState('');
+  const [ruleTipe, setRuleTipe] = useState<'Pengeluaran' | 'Pemasukan' | 'Transfer'>('Pengeluaran');
+  const [ruleKategori, setRuleKategori] = useState(CATEGORIES[0] || 'Makan');
+  const [ruleTujuan, setRuleTujuan] = useState<WalletSource>('E-Wallet');
+  const [ruleCustomCatatan, setRuleCustomCatatan] = useState('');
 
   // Sync state (Manual IMAP)
   const [syncEmail, setSyncEmail] = useState('');
@@ -41,10 +58,13 @@ export default function SyncPage() {
     setQueueLoading(true);
     try {
       const state = await fetchGmailQueueState();
-      setPendingQueue(state.queue);
+      const normalizedQueue = state.queue.map(item => applyMerchantRulesToRow(item, state.rules));
+      setPendingQueue(normalizedQueue);
       setDismissedIds(state.dismissed);
       setLastRun(state.lastRun);
-      setSelectedQueueIds(state.queue.map(item => item.id));
+      setMerchantRules(state.rules);
+      setEwalletTopupAsTransfer(state.ewalletTopupAsTransfer);
+      setSelectedQueueIds(normalizedQueue.map(item => item.id));
     } catch (err: any) {
       console.error('Failed to load Gmail queue:', err);
       setErrorMsg(`❌ Gagal memuat antrian Auto-Sync: ${err.message || err}`);
@@ -59,8 +79,114 @@ export default function SyncPage() {
 
   const handleUpdateQueueItem = (id: string, field: keyof PendingGmailTx, value: any) => {
     setPendingQueue(prev =>
-      prev.map(item => (item.id === id ? { ...item, [field]: value } : item))
+      prev.map(item => {
+        if (item.id !== id) return item;
+        const next: PendingGmailTx = { ...item, [field]: value };
+        if (field === 'tipe') {
+          if (value === 'Transfer') {
+            next.kategori = 'Transfer Aset';
+            next.tujuan_sumber = next.tujuan_sumber && next.tujuan_sumber !== next.sumber ? next.tujuan_sumber : 'E-Wallet';
+          } else if (next.kategori === 'Transfer Aset') {
+            next.kategori = 'Lainnya';
+            delete next.tujuan_sumber;
+          }
+        }
+        return next;
+      })
     );
+  };
+
+  const handleAddRule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKw = ruleKeyword.trim();
+    if (!cleanKw) return;
+
+    setSavingRules(true);
+    setSuccessMsg('');
+    setErrorMsg('');
+    try {
+      const newRule: GmailMerchantRule = {
+        id: `rule-${Date.now()}`,
+        keyword: cleanKw,
+        kategori: ruleTipe === 'Transfer' ? 'Transfer Aset' : ruleKategori,
+        tipe: ruleTipe,
+        ...(ruleTipe === 'Transfer' ? { sumber: 'Bank' as WalletSource, tujuan_sumber: ruleTujuan } : {}),
+        ...(ruleCustomCatatan.trim() ? { custom_catatan: ruleCustomCatatan.trim() } : {})
+      };
+
+      const nextRules = [newRule, ...merchantRules];
+      await saveMerchantRules(nextRules);
+      setMerchantRules(nextRules);
+      setPendingQueue(prev => prev.map(item => applyMerchantRulesToRow(item, nextRules)));
+      setRuleKeyword('');
+      setRuleCustomCatatan('');
+      setSuccessMsg(`🧠 Aturan "${cleanKw}" → "${newRule.kategori}" disimpan & diterapkan!`);
+    } catch (err: any) {
+      setErrorMsg(`❌ Gagal menyimpan aturan: ${err.message || err}`);
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleLearnRuleFromRow = async (item: PendingGmailTx) => {
+    const suggestedKw = extractMerchantKeyword(item.catatan);
+    if (!suggestedKw) return;
+
+    setSavingRules(true);
+    setSuccessMsg('');
+    setErrorMsg('');
+    try {
+      const filteredExisting = merchantRules.filter(
+        r => r.keyword.toLowerCase().trim() !== suggestedKw.toLowerCase().trim()
+      );
+      const newRule: GmailMerchantRule = {
+        id: `rule-${Date.now()}`,
+        keyword: suggestedKw,
+        kategori: item.tipe === 'Transfer' ? 'Transfer Aset' : item.kategori,
+        tipe: item.tipe,
+        ...(item.tipe === 'Transfer'
+          ? { sumber: item.sumber, tujuan_sumber: item.tujuan_sumber || 'E-Wallet' }
+          : {})
+      };
+
+      const nextRules = [newRule, ...filteredExisting];
+      await saveMerchantRules(nextRules);
+      setMerchantRules(nextRules);
+      setPendingQueue(prev => prev.map(q => applyMerchantRulesToRow(q, nextRules)));
+      setSuccessMsg(`⚡ Dipelajari! Mulai sekarang "${suggestedKw}" otomatis jadi "${newRule.kategori}".`);
+    } catch (err: any) {
+      setErrorMsg(`❌ Gagal menyimpan aturan cepat: ${err.message || err}`);
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleDeleteRule = async (id: string) => {
+    setSavingRules(true);
+    try {
+      const nextRules = merchantRules.filter(r => r.id !== id);
+      await saveMerchantRules(nextRules);
+      setMerchantRules(nextRules);
+      setSuccessMsg('🗑️ Aturan dihapus.');
+    } catch (err: any) {
+      setErrorMsg(`❌ Gagal menghapus aturan: ${err.message || err}`);
+    } finally {
+      setSavingRules(false);
+    }
+  };
+
+  const handleToggleEwalletTransferMode = async (enabled: boolean) => {
+    setEwalletTopupAsTransfer(enabled);
+    try {
+      await saveEwalletTopupMode(enabled);
+      setSuccessMsg(
+        enabled
+          ? '👛 Mode E-Wallet aktif: Top-up ShopeePay/GoPay/OVO otomatis masuk sebagai Transfer Bank → E-Wallet.'
+          : '💳 Mode Standar aktif: Top-up E-Wallet dicatat langsung sebagai Pengeluaran.'
+      );
+    } catch (err: any) {
+      setErrorMsg(`❌ Gagal menyimpan preferensi E-Wallet: ${err.message || err}`);
+    }
   };
 
   const handleToggleQueueSelect = (id: string) => {
@@ -169,7 +295,23 @@ export default function SyncPage() {
         throw new Error(data.error || 'Gagal sinkronisasi');
       }
       
-      const rows = data.data || [];
+      const rawRows = data.data || [];
+      const rows = rawRows.map((r: any) => {
+        let adjusted = { ...r };
+        if (
+          ewalletTopupAsTransfer &&
+          /\btop-?up\s+(?:shopeepay|gopay|ovo|dana|linkaja|isaku)\b/i.test(adjusted.catatan || '')
+        ) {
+          adjusted = {
+            ...adjusted,
+            tipe: 'Transfer',
+            kategori: 'Transfer Aset',
+            sumber: 'Bank',
+            tujuan_sumber: 'E-Wallet'
+          };
+        }
+        return applyMerchantRulesToRow(adjusted, merchantRules);
+      });
       setFetchedRows(rows);
       setSelectedIndices(rows.map((_: any, i: number) => i)); // select all by default
       
@@ -219,18 +361,50 @@ export default function SyncPage() {
         });
         
         if (!isDup) {
-          newRows.push({
-            tanggal: row.tanggal,
-            tipe: row.tipe,
-            kategori: row.kategori,
-            nominal: Number(row.nominal),
-            catatan: row.catatan,
-            status: row.status,
-            tenggat_waktu: '',
-            tanggal_bayar: row.tanggal_bayar,
-            sumber: 'Bank',
-            titipan: 0
-          });
+          if (row.tipe === 'Transfer') {
+            const fromSrc = row.sumber || 'Bank';
+            const toSrc = row.tujuan_sumber || 'E-Wallet';
+            const baseNote = row.catatan || `Transfer ${fromSrc} → ${toSrc}`;
+            newRows.push(
+              {
+                tanggal: row.tanggal,
+                tipe: 'Pengeluaran',
+                kategori: 'Transfer Aset',
+                nominal: Number(row.nominal),
+                catatan: `[Transfer Ke ${toSrc}] ${baseNote}`.trim(),
+                status: 'Cleared',
+                tenggat_waktu: '',
+                tanggal_bayar: row.tanggal_bayar || row.tanggal,
+                sumber: fromSrc,
+                titipan: 0
+              },
+              {
+                tanggal: row.tanggal,
+                tipe: 'Pemasukan',
+                kategori: 'Transfer Aset',
+                nominal: Number(row.nominal),
+                catatan: `[Transfer Dari ${fromSrc}] ${baseNote}`.trim(),
+                status: 'Cleared',
+                tenggat_waktu: '',
+                tanggal_bayar: row.tanggal_bayar || row.tanggal,
+                sumber: toSrc,
+                titipan: 0
+              }
+            );
+          } else {
+            newRows.push({
+              tanggal: row.tanggal,
+              tipe: row.tipe,
+              kategori: row.kategori,
+              nominal: Number(row.nominal),
+              catatan: row.catatan,
+              status: row.status,
+              tenggat_waktu: '',
+              tanggal_bayar: row.tanggal_bayar,
+              sumber: row.sumber || 'Bank',
+              titipan: 0
+            });
+          }
         } else {
           skippedCount++;
         }
@@ -388,23 +562,45 @@ export default function SyncPage() {
                             value={item.tipe}
                             onChange={e => handleUpdateQueueItem(item.id, 'tipe', e.target.value)}
                             className={`bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-xs font-semibold focus:outline-none focus:border-emerald-500 ${
-                              item.tipe === 'Pemasukan' ? 'text-emerald-400' : 'text-rose-400'
+                              item.tipe === 'Pemasukan'
+                                ? 'text-emerald-400'
+                                : item.tipe === 'Transfer'
+                                ? 'text-indigo-400'
+                                : 'text-rose-400'
                             }`}
                           >
                             <option value="Pengeluaran">Pengeluaran</option>
                             <option value="Pemasukan">Pemasukan</option>
+                            <option value="Transfer">Transfer Aset</option>
                           </select>
                         </td>
                         <td className="p-3">
-                          <select
-                            value={item.kategori}
-                            onChange={e => handleUpdateQueueItem(item.id, 'kategori', e.target.value)}
-                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
-                          >
-                            {CATEGORIES.map(cat => (
-                              <option key={cat} value={cat}>{cat}</option>
-                            ))}
-                          </select>
+                          {item.tipe === 'Transfer' ? (
+                            <div className="flex items-center gap-1 text-[11px]">
+                              <span className="text-slate-400 font-semibold">{item.sumber || 'Bank'} →</span>
+                              <select
+                                value={item.tujuan_sumber || 'E-Wallet'}
+                                onChange={e => handleUpdateQueueItem(item.id, 'tujuan_sumber', e.target.value)}
+                                className="bg-indigo-500/10 border border-indigo-500/30 rounded px-2 py-1.5 text-indigo-300 text-xs font-bold focus:outline-none focus:border-indigo-400"
+                              >
+                                {(['E-Wallet', 'Cash', 'Bank'] as WalletSource[])
+                                  .filter(w => w !== (item.sumber || 'Bank'))
+                                  .map(w => (
+                                    <option key={w} value={w}>{w}</option>
+                                  ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <select
+                              value={item.kategori}
+                              onChange={e => handleUpdateQueueItem(item.id, 'kategori', e.target.value)}
+                              className="bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
+                            >
+                              {CATEGORIES.map(cat => (
+                                <option key={cat} value={cat}>{cat}</option>
+                              ))}
+                            </select>
+                          )}
                         </td>
                         <td className="p-3">
                           <CurrencyInput
@@ -425,6 +621,15 @@ export default function SyncPage() {
                         </td>
                         <td className="p-3">
                           <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={queueActionLoading || savingRules}
+                              onClick={() => handleLearnRuleFromRow(item)}
+                              className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 transition cursor-pointer disabled:opacity-50"
+                              title={`Jadikan aturan otomatis untuk "${extractMerchantKeyword(item.catatan)}" → ${item.tipe === 'Transfer' ? 'Transfer Aset' : item.kategori}`}
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               disabled={queueActionLoading}
@@ -482,6 +687,184 @@ export default function SyncPage() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* SECTION KHUSUS: ATURAN BELAJAR OTOMATIS & DOMPET E-WALLET */}
+      <div className="glass-card p-6 border-indigo-500/30 space-y-5">
+        <div
+          className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 cursor-pointer select-none"
+          onClick={() => setShowRulesPanel(!showRulesPanel)}
+        >
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-amber-400" />
+              <span>Aturan Kategori Otomatis &amp; Dompet E-Wallet</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                {merchantRules.length} Aturan Aktif
+              </span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Ajari Inbox Auto-Sync mengenali merchant langganan Anda (contoh: <code className="text-amber-300">HAQI</code> &rarr; <strong>Kos</strong>), atau ketuk tombol ✨ di baris tabel Inbox di atas.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white transition"
+            aria-label="Toggle Rules Panel"
+          >
+            {showRulesPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
+
+        {showRulesPanel && (
+          <div className="space-y-5 pt-3 border-t border-slate-800/80">
+            {/* E-Wallet Top-Up Mode Toggle */}
+            <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span className="p-2 rounded-lg bg-indigo-500/15 text-indigo-400 border border-indigo-500/30 mt-0.5">
+                  <Wallet className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-slate-100">
+                    Lacak Top-up E-Wallet (ShopeePay / GoPay / OVO / DANA) sebagai Transfer Saldo
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Saat aktif, top-up e-wallet tidak langsung mengurangi limit harian—melainkan memindahkan saldo dari <strong>Bank &rarr; E-Wallet</strong> agar bisa dibelanjakan bertahap.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleToggleEwalletTransferMode(!ewalletTopupAsTransfer)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition shrink-0 cursor-pointer ${
+                  ewalletTopupAsTransfer
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                {ewalletTopupAsTransfer ? '✅ Aktif (Transfer Bank → E-Wallet)' : 'Nonaktif (Langsung Pengeluaran)'}
+              </button>
+            </div>
+
+            {/* Add New Rule Form */}
+            <form onSubmit={handleAddRule} className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end bg-slate-900/40 p-3.5 rounded-xl border border-slate-800/80">
+              <div className="md:col-span-3 flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-slate-400">Kata Kunci Merchant / Catatan</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: HAQI, WARTEG, PLN"
+                  value={ruleKeyword}
+                  onChange={e => setRuleKeyword(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  required
+                />
+              </div>
+
+              <div className="md:col-span-2 flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-slate-400">Tipe</label>
+                <select
+                  value={ruleTipe}
+                  onChange={e => setRuleTipe(e.target.value as any)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="Pengeluaran">Pengeluaran</option>
+                  <option value="Pemasukan">Pemasukan</option>
+                  <option value="Transfer">Transfer Aset</option>
+                </select>
+              </div>
+
+              <div className="md:col-span-3 flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-slate-400">
+                  {ruleTipe === 'Transfer' ? 'Tujuan Transfer (Dari Bank)' : 'Kategori Otomatis'}
+                </label>
+                {ruleTipe === 'Transfer' ? (
+                  <select
+                    value={ruleTujuan}
+                    onChange={e => setRuleTujuan(e.target.value as WalletSource)}
+                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-indigo-300 font-semibold focus:outline-none focus:border-indigo-500"
+                  >
+                    <option value="E-Wallet">📱 E-Wallet</option>
+                    <option value="Cash">💵 Cash</option>
+                  </select>
+                ) : (
+                  <select
+                    value={ruleKategori}
+                    onChange={e => setRuleKategori(e.target.value)}
+                    className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    {CATEGORIES.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="md:col-span-2 flex flex-col gap-1">
+                <label className="text-[11px] font-semibold text-slate-400">Label Catatan (Opsional)</label>
+                <input
+                  type="text"
+                  placeholder="Misal: Bayar Kos"
+                  value={ruleCustomCatatan}
+                  onChange={e => setRuleCustomCatatan(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingRules}
+                  className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Aturan</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Saved Rules List */}
+            {merchantRules.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {merchantRules.map(rule => (
+                  <div
+                    key={rule.id}
+                    className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-bold text-amber-300 truncate">
+                        &ldquo;{rule.keyword}&rdquo;
+                      </p>
+                      <p className="text-[11px] text-slate-300 flex items-center gap-1.5 flex-wrap">
+                        <span>&rarr;</span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                          {rule.tipe === 'Transfer'
+                            ? `Transfer → ${rule.tujuan_sumber || 'E-Wallet'}`
+                            : rule.kategori}
+                        </span>
+                        {rule.custom_catatan && (
+                          <span className="text-slate-400 truncate">({rule.custom_catatan})</span>
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingRules}
+                      onClick={() => handleDeleteRule(rule.id)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                      title="Hapus aturan"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 italic text-center py-2">
+                Belum ada aturan kustom tersimpan.
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -677,18 +1060,30 @@ export default function SyncPage() {
                           >
                             <option value="Pengeluaran">Pengeluaran</option>
                             <option value="Pemasukan">Pemasukan</option>
+                            <option value="Transfer">Transfer Aset</option>
                           </select>
                         </td>
                         <td className="p-3">
-                          <select
-                            value={row.kategori}
-                            onChange={e => handleUpdateRow(idx, 'kategori', e.target.value)}
-                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
-                          >
-                            {CATEGORIES.map(cat => (
-                              <option key={cat} value={cat}>{cat}</option>
-                            ))}
-                          </select>
+                          {row.tipe === 'Transfer' ? (
+                            <select
+                              value={row.tujuan_sumber || 'E-Wallet'}
+                              onChange={e => handleUpdateRow(idx, 'tujuan_sumber', e.target.value)}
+                              className="bg-indigo-500/10 border border-indigo-500/30 rounded px-2 py-1.5 text-indigo-300 text-xs font-bold focus:outline-none focus:border-indigo-400"
+                            >
+                              <option value="E-Wallet">Bank → E-Wallet</option>
+                              <option value="Cash">Bank → Cash</option>
+                            </select>
+                          ) : (
+                            <select
+                              value={row.kategori}
+                              onChange={e => handleUpdateRow(idx, 'kategori', e.target.value)}
+                              className="bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
+                            >
+                              {CATEGORIES.map(cat => (
+                                <option key={cat} value={cat}>{cat}</option>
+                              ))}
+                            </select>
+                          )}
                         </td>
                         <td className="p-3">
                           <CurrencyInput

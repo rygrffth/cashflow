@@ -28,6 +28,7 @@ export default function Dashboard() {
   // Primary Metrics States
   const [saldoBank, setSaldoBank] = useState(0);
   const [uangCash, setUangCash] = useState(0);
+  const [saldoEwallet, setSaldoEwallet] = useState(0);
   const [tabungan, setTabungan] = useState(0);
   const [totalInvestasi, setTotalInvestasi] = useState(0);
   const [totalAset, setTotalAset] = useState(0);
@@ -209,10 +210,11 @@ export default function Dashboard() {
       const investasiSum = (investasiData || []).reduce((acc, curr) => acc + (Number(curr.nominal_sekarang ?? curr.nominal_modal) || 0), 0);
       setTotalInvestasi(investasiSum);
 
-      // Saldo Finansial Terpusat (Bank, Cash, Total Aset termasuk Investasi & Tabungan, Saldo Op)
+      // Saldo Finansial Terpusat (Bank, Cash, E-Wallet, Total Aset termasuk Investasi & Tabungan, Saldo Op)
       const balances = computeFinancialBalances(allTxns, tabunganSum, investasiSum);
       setSaldoBank(balances.saldoBank);
       setUangCash(balances.uangCash);
+      setSaldoEwallet(balances.saldoEwallet);
       setTotalAset(balances.totalAset);
       setSaldoOp(balances.saldoOp);
 
@@ -369,12 +371,11 @@ export default function Dashboard() {
         }
       }
 
-      // Check if this is a Transfer Aset transaction (paired transfer between Bank & Cash)
+      // Check if this is a Transfer Aset transaction (paired transfer between Bank / Cash / E-Wallet)
       let pairedTxnId: number | null = null;
       if (targetTxn && (targetTxn.kategori || '').trim().toLowerCase() === 'transfer aset') {
         const isOutbound = targetTxn.tipe === 'Pengeluaran';
         const partnerType = isOutbound ? 'Pemasukan' : 'Pengeluaran';
-        const partnerSumber = targetTxn.sumber === 'Bank' ? 'Cash' : 'Bank';
         const targetNom = Number(targetTxn.nominal) || 0;
 
         const partner = todayTransactions.find(t =>
@@ -382,7 +383,7 @@ export default function Dashboard() {
           (t.kategori || '').trim().toLowerCase() === 'transfer aset' &&
           t.tanggal === targetTxn.tanggal &&
           t.tipe === partnerType &&
-          t.sumber === partnerSumber &&
+          t.sumber !== targetTxn.sumber &&
           Number(t.nominal) === targetNom
         );
 
@@ -447,14 +448,13 @@ export default function Dashboard() {
       if (oldTxn && (oldTxn.kategori || '').trim().toLowerCase() === 'transfer aset') {
         const isOutbound = oldTxn.tipe === 'Pengeluaran';
         const partnerType = isOutbound ? 'Pemasukan' : 'Pengeluaran';
-        const partnerSumber = oldTxn.sumber === 'Bank' ? 'Cash' : 'Bank';
 
         const partner = todayTransactions.find(t =>
           t.id !== oldTxn.id &&
           (t.kategori || '').trim().toLowerCase() === 'transfer aset' &&
           t.tanggal === oldTxn.tanggal &&
           t.tipe === partnerType &&
-          t.sumber === partnerSumber &&
+          t.sumber !== oldTxn.sumber &&
           Number(t.nominal) === oldNominal
         );
 
@@ -631,6 +631,7 @@ export default function Dashboard() {
                 <PortfolioGrid
                   saldoBank={saldoBank}
                   uangCash={uangCash}
+                  saldoEwallet={saldoEwallet}
                   tabungan={displayedTabungan}
                   totalAset={displayedTotalAset}
                   saldoOp={saldoOp}
@@ -651,6 +652,7 @@ export default function Dashboard() {
                 <AssetAllocationChart
                   saldoBank={saldoBank}
                   uangCash={uangCash}
+                  saldoEwallet={saldoEwallet}
                   tabungan={displayedTabungan}
                   investasi={totalInvestasi}
                   piutang={piutangSum}
@@ -841,6 +843,7 @@ export default function Dashboard() {
             <TransactionForm
               saldoBank={saldoBank}
               uangCash={uangCash}
+              saldoEwallet={saldoEwallet}
               saldoOp={effectiveSaldoOp}
               onSuccess={() => {
                 fetchData(true);
@@ -905,6 +908,7 @@ export default function Dashboard() {
                   >
                     <option value="Bank">Bank</option>
                     <option value="Cash">Cash</option>
+                    <option value="E-Wallet">E-Wallet</option>
                   </select>
                 </div>
               </div>

@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Eye, EyeOff, Wallet, Landmark, PiggyBank, Briefcase, Calendar, ShieldAlert, CalendarClock, ChevronRight, AlertTriangle, Lock, Unlock, Key } from 'lucide-react';
+import { Eye, EyeOff, Wallet, Landmark, PiggyBank, Briefcase, Calendar, ShieldAlert, CalendarClock, ChevronRight, AlertTriangle, Lock, Unlock, Key, Smartphone } from 'lucide-react';
 import { isPrivacyUnlocked, isMasterAdmin, getStoredSecondaryPassword, lockPrivacy, setActiveAccessCode } from '@/lib/authPrivacy';
 import PrivacyUnlockModal from './PrivacyUnlockModal';
 
 interface PortfolioProps {
   saldoBank: number;
   uangCash: number;
+  saldoEwallet?: number;
   tabungan: number;
   totalAset: number;
   saldoOp: number;
@@ -29,6 +30,7 @@ interface PortfolioProps {
 export default function PortfolioGrid({
   saldoBank,
   uangCash,
+  saldoEwallet = 0,
   tabungan,
   totalAset,
   saldoOp,
@@ -51,6 +53,7 @@ export default function PortfolioGrid({
   // Toggle visibility states
   const [showBank, setShowBank] = useState(false);
   const [showCash, setShowCash] = useState(false);
+  const [showEwallet, setShowEwallet] = useState(false);
   const [showTabungan, setShowTabungan] = useState(false);
   const [showAset, setShowAset] = useState(false);
   const [showOp, setShowOp] = useState(false);
@@ -66,6 +69,7 @@ export default function PortfolioGrid({
     try {
       setShowBank(localStorage.getItem('show_bank') === 'true');
       setShowCash(localStorage.getItem('show_cash') === 'true');
+      setShowEwallet(localStorage.getItem('show_ewallet') === 'true');
       setShowTabungan(localStorage.getItem('show_tabungan') === 'true');
       setShowAset(localStorage.getItem('show_aset') === 'true');
       setShowOp(localStorage.getItem('show_op') === 'true');
@@ -127,10 +131,10 @@ export default function PortfolioGrid({
       </div>
 
 
-      {/* Row 1: The 4 Primary Portfolio Cards (Horizontal Snap Scroll on Mobile, 4-col Grid on Desktop) */}
-      <div className="flex md:grid md:grid-cols-2 lg:grid-cols-4 gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-4 px-4 md:mx-0 md:px-0">
+      {/* Row 1: Liquid Wallets (Bank, Cash, E-Wallet) */}
+      <div className="flex md:grid md:grid-cols-3 gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-4 px-4 md:mx-0 md:px-0">
         {/* Bank Card */}
-        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[280px] md:min-w-0 snap-center shrink-0 md:shrink">
+        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[260px] md:min-w-0 snap-center shrink-0 md:shrink">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-xs font-semibold text-slate-400 tracking-wider uppercase mb-1">🏦 Saldo Bank / ATM</p>
@@ -152,7 +156,7 @@ export default function PortfolioGrid({
         </div>
 
         {/* Cash Card */}
-        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[280px] md:min-w-0 snap-center shrink-0 md:shrink">
+        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[260px] md:min-w-0 snap-center shrink-0 md:shrink">
           <div className="flex justify-between items-start">
             <div>
               <p className="text-xs font-semibold text-slate-400 tracking-wider uppercase mb-1">💵 Uang Cash</p>
@@ -173,8 +177,34 @@ export default function PortfolioGrid({
           </button>
         </div>
 
+        {/* E-Wallet Card */}
+        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[260px] md:min-w-0 snap-center shrink-0 md:shrink border-t-2 border-t-violet-500/40">
+          <div className="flex justify-between items-start">
+            <div>
+              <p className="text-xs font-semibold text-violet-300 tracking-wider uppercase mb-1">📱 Saldo E-Wallet</p>
+              <h3 className="text-xl font-bold text-white transition-all duration-300">
+                {formatCurrency(saldoEwallet, showEwallet)}
+              </h3>
+              <p className="text-[10px] text-slate-400 mt-0.5">ShopeePay / GoPay / OVO / DANA</p>
+            </div>
+            <span className="p-2 bg-violet-500/10 rounded-lg text-violet-400 border border-violet-500/20">
+              <Smartphone className="w-5 h-5" />
+            </span>
+          </div>
+          <button
+            onClick={() => handleToggle('show_ewallet', !showEwallet, setShowEwallet)}
+            className="self-end mt-4 p-1.5 hover:bg-slate-800/60 rounded text-slate-400 hover:text-white transition-colors"
+            title={showEwallet ? "Sembunyikan" : "Tampilkan"}
+          >
+            {showEwallet ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Row 1B: Protected Core Wealth Cards (Tabungan & Total Aset) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Tabungan Card */}
-        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[280px] md:min-w-0 snap-center shrink-0 md:shrink">
+        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px]">
           <div className="flex justify-between items-start">
             <div>
               <div className="flex items-center gap-1.5 mb-1">
@@ -215,7 +245,7 @@ export default function PortfolioGrid({
         </div>
 
         {/* Total Aset Card */}
-        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] min-w-[80vw] sm:min-w-[280px] md:min-w-0 snap-center shrink-0 md:shrink bg-gradient-to-br from-slate-900/40 via-emerald-950/10 to-slate-900/40">
+        <div className="glass-card p-5 relative overflow-hidden flex flex-col justify-between min-h-[140px] bg-gradient-to-br from-slate-900/40 via-emerald-950/10 to-slate-900/40">
           <div className="flex justify-between items-start">
             <div>
               <div className="flex items-center gap-1.5 mb-1">

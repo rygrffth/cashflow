@@ -38,6 +38,7 @@ export default function InvestasiPage() {
   // Active balances for validation
   const [saldoBank, setSaldoBank] = useState(0);
   const [uangCash, setUangCash] = useState(0);
+  const [saldoEwallet, setSaldoEwallet] = useState(0);
 
   // Form states
   const [nama, setNama] = useState('');
@@ -45,7 +46,7 @@ export default function InvestasiPage() {
   const [nominalModal, setNominalModal] = useState<string>('');
   const [nominalSekarang, setNominalSekarang] = useState<string>('');
   const [catatan, setCatatan] = useState('');
-  const [potongSaldo, setPotongSaldo] = useState<'Tidak' | 'Bank' | 'Cash'>('Tidak');
+  const [potongSaldo, setPotongSaldo] = useState<'Tidak' | 'Bank' | 'Cash' | 'E-Wallet'>('Tidak');
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
@@ -87,7 +88,7 @@ export default function InvestasiPage() {
 
   // Liquidation / Delete Modal state
   const [liquidatingAsset, setLiquidatingAsset] = useState<any | null>(null);
-  const [liquidateDestination, setLiquidateDestination] = useState<'None' | 'Bank' | 'Cash'>('Bank');
+  const [liquidateDestination, setLiquidateDestination] = useState<'None' | 'Bank' | 'Cash' | 'E-Wallet'>('Bank');
   const [liquidateNominal, setLiquidateNominal] = useState<string>('');
   const [liquidateLoading, setLiquidateLoading] = useState(false);
 
@@ -122,6 +123,7 @@ export default function InvestasiPage() {
         const computed = computeFinancialBalances(txns);
         setSaldoBank(computed.saldoBank);
         setUangCash(computed.uangCash);
+        setSaldoEwallet(computed.saldoEwallet);
       }
     } catch (e: any) {
       console.error(e);
@@ -386,6 +388,10 @@ export default function InvestasiPage() {
     }
     if (potongSaldo === 'Cash' && modalVal > uangCash) {
       setFormError(`❌ Uang Cash tidak mencukupi (Tersedia: Rp ${uangCash.toLocaleString('id-ID')}, Dibutuhkan: Rp ${modalVal.toLocaleString('id-ID')}). Silakan pilih sumber lain atau sesuaikan modal.`);
+      return;
+    }
+    if (potongSaldo === 'E-Wallet' && modalVal > saldoEwallet) {
+      setFormError(`❌ Saldo E-Wallet tidak mencukupi (Tersedia: Rp ${saldoEwallet.toLocaleString('id-ID')}, Dibutuhkan: Rp ${modalVal.toLocaleString('id-ID')}). Silakan pilih sumber lain atau sesuaikan modal.`);
       return;
     }
 
@@ -1276,7 +1282,7 @@ export default function InvestasiPage() {
               <label className="text-slate-400 font-semibold flex justify-between items-center">
                 <span>Potong Saldo Keuangan Aktif?</span>
                 <span className="text-[10px] text-emerald-400 font-mono">
-                  {potongSaldo === 'Bank' ? `Sisa: Rp ${saldoBank.toLocaleString('id-ID')}` : potongSaldo === 'Cash' ? `Sisa: Rp ${uangCash.toLocaleString('id-ID')}` : ''}
+                  {potongSaldo === 'Bank' ? `Sisa: Rp ${saldoBank.toLocaleString('id-ID')}` : potongSaldo === 'Cash' ? `Sisa: Rp ${uangCash.toLocaleString('id-ID')}` : potongSaldo === 'E-Wallet' ? `Sisa: Rp ${saldoEwallet.toLocaleString('id-ID')}` : ''}
                 </span>
               </label>
               <select
@@ -1287,6 +1293,7 @@ export default function InvestasiPage() {
                 <option value="Tidak">Tidak, hanya catat portofolio</option>
                 <option value="Bank">🏦 Potong Saldo Bank (Tersedia: Rp {saldoBank.toLocaleString('id-ID')})</option>
                 <option value="Cash">💵 Potong Saldo Cash (Tersedia: Rp {uangCash.toLocaleString('id-ID')})</option>
+                <option value="E-Wallet">📱 Potong Saldo E-Wallet (Tersedia: Rp {saldoEwallet.toLocaleString('id-ID')})</option>
               </select>
               <p className="text-[10px] text-slate-500 leading-tight">
                 *Jika memilih Bank/Cash, sistem akan memvalidasi saldo dan otomatis mencatat pengeluaran <b>Investasi</b>.
@@ -1571,6 +1578,18 @@ export default function InvestasiPage() {
                       className="text-emerald-500 focus:ring-0"
                     />
                     <span>💵 Likuidasi ke <b>Uang Cash</b> (Catat Pemasukan)</span>
+                  </label>
+
+                  <label className={`p-2.5 rounded-lg border flex items-center gap-2 cursor-pointer transition ${liquidateDestination === 'E-Wallet' ? 'bg-violet-950/30 border-violet-500/50 text-white' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}>
+                    <input
+                      type="radio"
+                      name="liquidateDest"
+                      value="E-Wallet"
+                      checked={liquidateDestination === 'E-Wallet'}
+                      onChange={() => setLiquidateDestination('E-Wallet')}
+                      className="text-violet-500 focus:ring-0"
+                    />
+                    <span>📱 Likuidasi ke <b>E-Wallet</b> (Catat Pemasukan)</span>
                   </label>
 
                   <label className={`p-2.5 rounded-lg border flex items-center gap-2 cursor-pointer transition ${liquidateDestination === 'None' ? 'bg-rose-950/30 border-rose-500/50 text-rose-300' : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200'}`}>

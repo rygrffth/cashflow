@@ -122,12 +122,11 @@ export default function HistoryPage() {
         }
       }
 
-      // 2. Check if this is a Transfer Aset transaction (paired transfer between Bank & Cash)
+      // 2. Check if this is a Transfer Aset transaction (paired transfer between Bank / Cash / E-Wallet)
       let pairedTxnId: number | null = null;
       if (targetTxn && (targetTxn.kategori || '').trim().toLowerCase() === 'transfer aset') {
         const isOutbound = targetTxn.tipe === 'Pengeluaran';
         const partnerType = isOutbound ? 'Pemasukan' : 'Pengeluaran';
-        const partnerSumber = targetTxn.sumber === 'Bank' ? 'Cash' : 'Bank';
         const targetNom = Number(targetTxn.nominal) || 0;
 
         // Find the paired transaction on the same date with same nominal
@@ -136,7 +135,7 @@ export default function HistoryPage() {
           (t.kategori || '').trim().toLowerCase() === 'transfer aset' &&
           t.tanggal === targetTxn.tanggal &&
           t.tipe === partnerType &&
-          t.sumber === partnerSumber &&
+          t.sumber !== targetTxn.sumber &&
           Number(t.nominal) === targetNom
         );
 
@@ -238,14 +237,13 @@ export default function HistoryPage() {
         if ((oldTx?.kategori || '').trim().toLowerCase() === 'transfer aset') {
           const isOutbound = oldTx?.tipe === 'Pengeluaran';
           const partnerType = isOutbound ? 'Pemasukan' : 'Pengeluaran';
-          const partnerSumber = oldTx?.sumber === 'Bank' ? 'Cash' : 'Bank';
 
           const partner = transactions.find(t =>
             t.id !== id &&
             (t.kategori || '').trim().toLowerCase() === 'transfer aset' &&
             t.tanggal === oldTx?.tanggal &&
             t.tipe === partnerType &&
-            t.sumber === partnerSumber &&
+            t.sumber !== oldTx?.sumber &&
             Number(t.nominal) === oldNominal
           );
 
@@ -342,7 +340,6 @@ export default function HistoryPage() {
         if ((tx.kategori || '').trim().toLowerCase() === 'transfer aset') {
           const isOutbound = tx.tipe === 'Pengeluaran';
           const partnerType = isOutbound ? 'Pemasukan' : 'Pengeluaran';
-          const partnerSumber = tx.sumber === 'Bank' ? 'Cash' : 'Bank';
           const targetNom = Number(tx.nominal) || 0;
 
           const partner = transactions.find(t =>
@@ -350,7 +347,7 @@ export default function HistoryPage() {
             (t.kategori || '').trim().toLowerCase() === 'transfer aset' &&
             t.tanggal === tx.tanggal &&
             t.tipe === partnerType &&
-            t.sumber === partnerSumber &&
+            t.sumber !== tx.sumber &&
             Number(t.nominal) === targetNom
           );
 
@@ -630,6 +627,7 @@ export default function HistoryPage() {
               <option value="Semua">Semua Rekening</option>
               <option value="Bank">🏦 Bank</option>
               <option value="Cash">💵 Cash</option>
+              <option value="E-Wallet">📱 E-Wallet</option>
             </select>
           </div>
 
@@ -840,6 +838,7 @@ export default function HistoryPage() {
                           >
                             <option value="Bank">Bank</option>
                             <option value="Cash">Cash</option>
+                            <option value="E-Wallet">E-Wallet</option>
                           </select>
                         ) : (
                           t.sumber

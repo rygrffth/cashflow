@@ -26,7 +26,7 @@ export default function Sidebar() {
 
   // Global Quick Catat Modal (used when user taps mobile Catat FAB outside Dashboard '/')
   const [isQuickCatatOpen, setIsQuickCatatOpen] = useState(false);
-  const [quickBalances, setQuickBalances] = useState({ saldoBank: 0, uangCash: 0, saldoOp: 0 });
+  const [quickBalances, setQuickBalances] = useState({ saldoBank: 0, uangCash: 0, saldoEwallet: 0, saldoOp: 0 });
 
   const openGlobalCatatModal = async () => {
     if (normalizePath(pathname) === '/') {
@@ -53,6 +53,7 @@ export default function Sidebar() {
       setQuickBalances({
         saldoBank: computed.saldoBank,
         uangCash: computed.uangCash,
+        saldoEwallet: computed.saldoEwallet,
         saldoOp: effectiveOp
       });
     } catch (err) {
@@ -380,6 +381,7 @@ export default function Sidebar() {
             <TransactionForm
               saldoBank={quickBalances.saldoBank}
               uangCash={quickBalances.uangCash}
+              saldoEwallet={quickBalances.saldoEwallet}
               saldoOp={quickBalances.saldoOp}
               onSuccess={() => {
                 setIsQuickCatatOpen(false);

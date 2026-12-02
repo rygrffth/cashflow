@@ -7,6 +7,7 @@ import { PieChart as ChartPieIcon, Eye, EyeOff, ChevronDown, ChevronUp } from 'l
 interface AssetAllocationChartProps {
   saldoBank: number;
   uangCash: number;
+  saldoEwallet?: number;
   tabungan: number;
   investasi: number;
   piutang: number;
@@ -24,6 +25,7 @@ interface AssetItem {
 export default function AssetAllocationChart({
   saldoBank,
   uangCash,
+  saldoEwallet = 0,
   tabungan,
   investasi,
   piutang,
@@ -36,6 +38,7 @@ export default function AssetAllocationChart({
   const rawItems: AssetItem[] = [
     { name: 'Bank / Rekening', nominal: Math.max(0, saldoBank), color: '#10b981', icon: '🏦' },
     { name: 'Uang Cash', nominal: Math.max(0, uangCash), color: '#14b8a6', icon: '💵' },
+    { name: 'E-Wallet', nominal: Math.max(0, saldoEwallet), color: '#8b5cf6', icon: '📱' },
     { name: 'Tabungan', nominal: Math.max(0, tabungan), color: '#f59e0b', icon: '💰' },
     { name: 'Portofolio Investasi', nominal: Math.max(0, investasi), color: '#6366f1', icon: '📈' },
     { name: 'Piutang Aktif', nominal: Math.max(0, piutang), color: '#ec4899', icon: '🤝' },

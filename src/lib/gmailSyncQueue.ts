@@ -1,14 +1,27 @@
 import { supabase } from '@/lib/supabase';
 
+export type WalletSource = 'Bank' | 'Cash' | 'E-Wallet';
+
 export interface PendingGmailTx {
   id: string;
   tanggal: string;
-  tipe: 'Pengeluaran' | 'Pemasukan';
+  tipe: 'Pengeluaran' | 'Pemasukan' | 'Transfer';
   kategori: string;
   nominal: number;
   catatan: string;
-  sumber: 'Bank' | 'Cash';
+  sumber: WalletSource;
+  tujuan_sumber?: WalletSource;
   synced_at: string;
+}
+
+export interface GmailMerchantRule {
+  id: string;
+  keyword: string;
+  kategori: string;
+  tipe?: 'Pengeluaran' | 'Pemasukan' | 'Transfer';
+  sumber?: WalletSource;
+  tujuan_sumber?: WalletSource;
+  custom_catatan?: string;
 }
 
 export interface GmailSyncLastRun {
@@ -22,12 +35,78 @@ export interface GmailSyncLastRun {
 export const QUEUE_KEY = 'gmail_sync_queue';
 export const DISMISSED_KEY = 'gmail_sync_dismissed';
 export const LAST_RUN_KEY = 'gmail_sync_last_run';
+export const RULES_KEY = 'gmail_merchant_rules';
+export const EWALLET_TRANSFER_KEY = 'ewallet_topup_as_transfer';
+
+export const DEFAULT_MERCHANT_RULES: GmailMerchantRule[] = [
+  {
+    id: 'default-haqi-kos',
+    keyword: 'HAQI',
+    kategori: 'Kos',
+    tipe: 'Pengeluaran',
+    custom_catatan: 'Bayar Kos'
+  }
+];
 
 export function buildTxFingerprint(tx: { tanggal?: string; nominal?: number | string; catatan?: string }): string {
   const tgl = (tx.tanggal || '').trim();
   const nom = Math.floor(Number(tx.nominal) || 0);
   const note = (tx.catatan || '').toLowerCase().trim().slice(0, 40);
   return `${tgl}|${nom}|${note}`;
+}
+
+export function extractMerchantKeyword(catatan: string): string {
+  const cleaned = (catatan || '')
+    .replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, '')
+    .replace(/^(Transfer|QRIS|Top-up(?:\s+[A-Za-z0-9]+)?|Setoran Life Goals):\s*/i, '')
+    .replace(/\s*\([^)]+\)\s*$/, '')
+    .trim();
+  return cleaned.slice(0, 40);
+}
+
+export function applyMerchantRulesToRow<T extends {
+  catatan?: string;
+  kategori?: string;
+  tipe?: string;
+  sumber?: string;
+  tujuan_sumber?: string;
+}>(row: T, rules: GmailMerchantRule[]): T {
+  const haystack = (row.catatan || '').toLowerCase();
+  if (!haystack || !Array.isArray(rules)) return row;
+
+  for (const rule of rules) {
+    const keywords = (rule.keyword || '')
+      .split(',')
+      .map(k => k.trim().toLowerCase())
+      .filter(Boolean);
+
+    if (keywords.length === 0) continue;
+
+    if (keywords.some(kw => haystack.includes(kw))) {
+      const timeMatch = (row.catatan || '').match(/^(\[\d{2}:\d{2}:\d{2}\])\s*/);
+      const timePrefix = timeMatch ? `${timeMatch[1]} ` : '';
+      const nextCatatan = rule.custom_catatan?.trim()
+        ? `${timePrefix}${rule.custom_catatan.trim()}`
+        : row.catatan;
+
+      const nextTipe = rule.tipe || row.tipe;
+      const nextKategori = nextTipe === 'Transfer' ? 'Transfer Aset' : (rule.kategori || row.kategori);
+      const nextSumber = rule.sumber || row.sumber;
+      const nextTujuan = nextTipe === 'Transfer'
+        ? (rule.tujuan_sumber || row.tujuan_sumber || (nextSumber === 'Bank' ? 'E-Wallet' : 'Bank'))
+        : undefined;
+
+      return {
+        ...row,
+        kategori: nextKategori,
+        tipe: nextTipe,
+        sumber: nextSumber,
+        tujuan_sumber: nextTujuan,
+        catatan: nextCatatan,
+      };
+    }
+  }
+  return row;
 }
 
 export function notifyGmailQueueChanged(): void {
@@ -37,7 +116,8 @@ export function notifyGmailQueueChanged(): void {
 }
 
 async function upsertSetting(key: string, jsonValue: any): Promise<void> {
-  const serialized = JSON.stringify(jsonValue);
+  const serialized = typeof jsonValue === 'string' ? jsonValue : JSON.stringify(jsonValue);
+  const tipeData = typeof jsonValue === 'string' ? 'text' : 'json';
   const { data: existing, error: selErr } = await supabase
     .from('settings')
     .select('key')
@@ -49,34 +129,65 @@ async function upsertSetting(key: string, jsonValue: any): Promise<void> {
   if (existing && existing.length > 0) {
     const { error: updErr } = await supabase
       .from('settings')
-      .update({ value: serialized, tipe_data: 'json' })
+      .update({ value: serialized, tipe_data: tipeData })
       .eq('key', key);
     if (updErr) throw updErr;
   } else {
     const { error: insErr } = await supabase
       .from('settings')
-      .insert([{ key, value: serialized, tipe_data: 'json' }]);
+      .insert([{ key, value: serialized, tipe_data: tipeData }]);
     if (insErr) throw insErr;
   }
+}
+
+export async function saveMerchantRules(rules: GmailMerchantRule[]): Promise<void> {
+  await upsertSetting(RULES_KEY, rules);
+}
+
+export async function saveEwalletTopupMode(enabled: boolean): Promise<void> {
+  await upsertSetting(EWALLET_TRANSFER_KEY, enabled ? 'true' : 'false');
 }
 
 export async function fetchGmailQueueState(): Promise<{
   queue: PendingGmailTx[];
   dismissed: string[];
   lastRun: GmailSyncLastRun | null;
+  rules: GmailMerchantRule[];
+  ewalletTopupAsTransfer: boolean;
 }> {
   const { data, error } = await supabase
     .from('settings')
     .select('key, value')
-    .in('key', [QUEUE_KEY, DISMISSED_KEY, LAST_RUN_KEY]);
+    .in('key', [QUEUE_KEY, DISMISSED_KEY, LAST_RUN_KEY, RULES_KEY, EWALLET_TRANSFER_KEY]);
 
   if (error) throw error;
 
   let queue: PendingGmailTx[] = [];
   let dismissed: string[] = [];
   let lastRun: GmailSyncLastRun | null = null;
+  let rules: GmailMerchantRule[] = DEFAULT_MERCHANT_RULES;
+  let hasRulesRow = false;
+  let ewalletTopupAsTransfer = true;
 
   for (const row of data || []) {
+    if (row.key === RULES_KEY) {
+      hasRulesRow = true;
+      if (row.value) {
+        try {
+          const parsed = JSON.parse(row.value);
+          if (Array.isArray(parsed)) rules = parsed;
+        } catch {
+          // keep default
+        }
+      }
+      continue;
+    }
+
+    if (row.key === EWALLET_TRANSFER_KEY) {
+      ewalletTopupAsTransfer = row.value !== 'false';
+      continue;
+    }
+
     if (!row.value) continue;
     try {
       if (row.key === QUEUE_KEY) {
@@ -93,12 +204,16 @@ export async function fetchGmailQueueState(): Promise<{
     }
   }
 
-  return { queue, dismissed, lastRun };
+  if (!hasRulesRow) {
+    rules = DEFAULT_MERCHANT_RULES;
+  }
+
+  return { queue, dismissed, lastRun, rules, ewalletTopupAsTransfer };
 }
 
 /**
  * Approves selected pending transactions: inserts non-duplicates into `transaksi`
- * and removes them from `gmail_sync_queue`.
+ * (creating paired Transfer Aset entries when tipe === 'Transfer') and removes them from `gmail_sync_queue`.
  */
 export async function approvePendingTransactions(
   itemsToApprove: PendingGmailTx[],
@@ -135,20 +250,56 @@ export async function approvePendingTransactions(
     });
 
     if (!isDup) {
-      const insertObj = {
-        tanggal: row.tanggal,
-        tipe: row.tipe,
-        kategori: row.kategori,
-        nominal: Number(row.nominal),
-        catatan: row.catatan,
-        status: 'Cleared',
-        tenggat_waktu: '',
-        tanggal_bayar: row.tanggal,
-        sumber: row.sumber || 'Bank',
-        titipan: 0,
-      };
-      rowsToInsert.push(insertObj);
-      known.push(insertObj);
+      if (row.tipe === 'Transfer') {
+        const fromSrc: WalletSource = row.sumber || 'Bank';
+        const toSrc: WalletSource =
+          row.tujuan_sumber && row.tujuan_sumber !== fromSrc
+            ? row.tujuan_sumber
+            : (fromSrc === 'Bank' ? 'E-Wallet' : 'Bank');
+        const baseNote = row.catatan || `Transfer ${fromSrc} → ${toSrc}`;
+
+        const outLeg = {
+          tanggal: row.tanggal,
+          tipe: 'Pengeluaran',
+          kategori: 'Transfer Aset',
+          nominal: Number(row.nominal),
+          catatan: `[Transfer Ke ${toSrc}] ${baseNote}`.trim(),
+          status: 'Cleared',
+          tenggat_waktu: '',
+          tanggal_bayar: row.tanggal,
+          sumber: fromSrc,
+          titipan: 0,
+        };
+        const inLeg = {
+          tanggal: row.tanggal,
+          tipe: 'Pemasukan',
+          kategori: 'Transfer Aset',
+          nominal: Number(row.nominal),
+          catatan: `[Transfer Dari ${fromSrc}] ${baseNote}`.trim(),
+          status: 'Cleared',
+          tenggat_waktu: '',
+          tanggal_bayar: row.tanggal,
+          sumber: toSrc,
+          titipan: 0,
+        };
+        rowsToInsert.push(outLeg, inLeg);
+        known.push(outLeg);
+      } else {
+        const insertObj = {
+          tanggal: row.tanggal,
+          tipe: row.tipe,
+          kategori: row.kategori,
+          nominal: Number(row.nominal),
+          catatan: row.catatan,
+          status: 'Cleared',
+          tenggat_waktu: '',
+          tanggal_bayar: row.tanggal,
+          sumber: row.sumber || 'Bank',
+          titipan: 0,
+        };
+        rowsToInsert.push(insertObj);
+        known.push(insertObj);
+      }
     } else {
       skipped++;
     }
@@ -164,7 +315,7 @@ export async function approvePendingTransactions(
   await upsertSetting(QUEUE_KEY, remainingQueue);
   notifyGmailQueueChanged();
 
-  return { inserted: rowsToInsert.length, skipped, remainingQueue };
+  return { inserted: itemsToApprove.length - skipped, skipped, remainingQueue };
 }
 
 /**

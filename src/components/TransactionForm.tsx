@@ -10,13 +10,14 @@ import ReceiptOcrScanner from '@/components/ReceiptOcrScanner';
 interface FormProps {
   saldoBank: number;
   uangCash: number;
+  saldoEwallet?: number;
   saldoOp?: number;
   onSuccess: () => void;
   onClose?: () => void;
 }
 
-export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSuccess, onClose }: FormProps) {
-  const displayOperasional = saldoOp !== undefined ? saldoOp : saldoBank + uangCash;
+export default function TransactionForm({ saldoBank, uangCash, saldoEwallet = 0, saldoOp, onSuccess, onClose }: FormProps) {
+  const displayOperasional = saldoOp !== undefined ? saldoOp : saldoBank + uangCash + saldoEwallet;
   // Loading & Feedback States
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -30,7 +31,8 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
     return localISODate;
   });
   const [tipe, setTipe] = useState<'Pengeluaran' | 'Pemasukan' | 'Transfer'>('Pengeluaran');
-  const [sumber, setSumber] = useState<'Bank' | 'Cash'>('Bank');
+  const [sumber, setSumber] = useState<'Bank' | 'Cash' | 'E-Wallet'>('Bank');
+  const [tujuanTransfer, setTujuanTransfer] = useState<'Bank' | 'Cash' | 'E-Wallet'>('E-Wallet');
   const [kategori, setKategori] = useState(KATEGORI_OPTIONS[0]);
   const [customKategori, setCustomKategori] = useState('');
   const [nominal, setNominal] = useState<string>('');
@@ -156,13 +158,17 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
         setErrorMsg(`❌ Saldo cash tidak cukup! (Sisa: Rp ${uangCash.toLocaleString('id-ID')})`);
         return;
       }
+      if (sumber === 'E-Wallet' && parsedNominal > saldoEwallet) {
+        setErrorMsg(`❌ Saldo E-Wallet tidak cukup! (Sisa: Rp ${saldoEwallet.toLocaleString('id-ID')})`);
+        return;
+      }
     }
 
     setLoading(true);
 
     try {
       if (tipe === 'Transfer') {
-        const tujuan = sumber === 'Bank' ? 'Cash' : 'Bank';
+        const tujuan = tujuanTransfer !== sumber ? tujuanTransfer : (sumber === 'Bank' ? 'E-Wallet' : 'Bank');
         const finalCatatan = catatan.trim() || 'Transfer Aset';
 
         const outboundTx = {
@@ -351,11 +357,14 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
         )}
       </div>
 
-      {/* Live Saldo Display: Bank, Cash & Operasional */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Live Saldo Display: Bank, Cash, E-Wallet & Operasional */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <button
           type="button"
-          onClick={() => setSumber('Bank')}
+          onClick={() => {
+            setSumber('Bank');
+            if (tujuanTransfer === 'Bank') setTujuanTransfer('E-Wallet');
+          }}
           className={`p-2.5 rounded-xl border text-left transition active:scale-95 cursor-pointer touch-manipulation ${
             sumber === 'Bank'
               ? 'bg-emerald-500/15 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
@@ -374,7 +383,10 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
 
         <button
           type="button"
-          onClick={() => setSumber('Cash')}
+          onClick={() => {
+            setSumber('Cash');
+            if (tujuanTransfer === 'Cash') setTujuanTransfer('Bank');
+          }}
           className={`p-2.5 rounded-xl border text-left transition active:scale-95 cursor-pointer touch-manipulation ${
             sumber === 'Cash'
               ? 'bg-emerald-500/15 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
@@ -388,6 +400,28 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
           </p>
           <p className={`text-xs sm:text-sm font-black mt-0.5 truncate ${uangCash < 0 ? 'text-rose-400' : 'text-white'}`}>
             Rp {uangCash.toLocaleString('id-ID')}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSumber('E-Wallet');
+            if (tujuanTransfer === 'E-Wallet') setTujuanTransfer('Bank');
+          }}
+          className={`p-2.5 rounded-xl border text-left transition active:scale-95 cursor-pointer touch-manipulation ${
+            sumber === 'E-Wallet'
+              ? 'bg-violet-500/15 border-violet-500/50 shadow-[0_0_12px_rgba(139,92,246,0.15)]'
+              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
+          }`}
+          title="Ketuk untuk pilih sumber E-Wallet"
+        >
+          <p className="text-[10px] font-bold text-violet-300 uppercase tracking-wider flex items-center justify-between">
+            <span>📱 E-Wallet</span>
+            {sumber === 'E-Wallet' && <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />}
+          </p>
+          <p className={`text-xs sm:text-sm font-black mt-0.5 truncate ${saldoEwallet < 0 ? 'text-rose-400' : 'text-white'}`}>
+            Rp {saldoEwallet.toLocaleString('id-ID')}
           </p>
         </button>
 
@@ -555,25 +589,32 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
           </div>
         </div>
 
-        {/* Row 2: Sumber Dana (1-Tap Pills) & Kategori */}
+        {/* Row 2: Sumber Dana (1-Tap Pills) & Kategori / Tujuan Transfer */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
               <CreditCard className="w-3.5 h-3.5" /> {tipe === 'Transfer' ? 'Dari Sumber' : 'Sumber Dana'}
             </label>
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700/80 min-h-[42px]">
-              {(['Bank', 'Cash'] as const).map((sOpt) => (
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700/80 min-h-[42px]">
+              {(['Bank', 'Cash', 'E-Wallet'] as const).map((sOpt) => (
                 <button
                   key={sOpt}
                   type="button"
-                  onClick={() => setSumber(sOpt)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold border transition active:scale-95 cursor-pointer touch-manipulation ${
+                  onClick={() => {
+                    setSumber(sOpt);
+                    if (tujuanTransfer === sOpt) {
+                      setTujuanTransfer(sOpt === 'Bank' ? 'E-Wallet' : 'Bank');
+                    }
+                  }}
+                  className={`rounded-lg px-2 py-1.5 text-xs font-bold border transition active:scale-95 cursor-pointer touch-manipulation ${
                     sumber === sOpt
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      ? sOpt === 'E-Wallet'
+                        ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : 'border-transparent text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {sOpt === 'Bank' ? '🏦 Bank' : '💵 Cash'}
+                  {sOpt === 'Bank' ? '🏦 Bank' : sOpt === 'Cash' ? '💵 Cash' : '📱 E-Wallet'}
                 </button>
               ))}
             </div>
@@ -584,12 +625,24 @@ export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSucces
               <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5" /> Ke Sumber
               </label>
-              <input
-                type="text"
-                value={sumber === 'Bank' ? '💵 Cash' : '🏦 Bank'}
-                disabled
-                className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-slate-300 text-sm min-h-[42px] font-semibold cursor-not-allowed opacity-85"
-              />
+              <div className="grid grid-cols-2 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700/80 min-h-[42px]">
+                {(['Bank', 'Cash', 'E-Wallet'] as const)
+                  .filter((opt) => opt !== sumber)
+                  .map((destOpt) => (
+                    <button
+                      key={destOpt}
+                      type="button"
+                      onClick={() => setTujuanTransfer(destOpt)}
+                      className={`rounded-lg px-2 py-1.5 text-xs font-bold border transition active:scale-95 cursor-pointer touch-manipulation ${
+                        tujuanTransfer === destOpt
+                          ? 'bg-indigo-500/25 text-indigo-200 border-indigo-500/50'
+                          : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {destOpt === 'Bank' ? '🏦 Bank' : destOpt === 'Cash' ? '💵 Cash' : '📱 E-Wallet'}
+                    </button>
+                  ))}
+              </div>
             </div>
           ) : (
             <div className="flex flex-col gap-1.5">

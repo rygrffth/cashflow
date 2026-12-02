@@ -15,7 +15,7 @@ export default function BudgetPage() {
   const [tabunganData, setTabunganData] = useState<any[]>([]);
   const [editingTabungan, setEditingTabungan] = useState<any | null>(null);
   const [originalTerkumpul, setOriginalTerkumpul] = useState<number>(0);
-  const [syncSource, setSyncSource] = useState<'Bank' | 'Cash' | 'none'>('Bank');
+  const [syncSource, setSyncSource] = useState<'Bank' | 'Cash' | 'E-Wallet' | 'none'>('Bank');
 
   // Privacy unlock state
   const [isUnlocked, setIsUnlocked] = useState(false);
@@ -32,6 +32,7 @@ export default function BudgetPage() {
   });
   const [saldoBank, setSaldoBank] = useState<number>(0);
   const [uangCash, setUangCash] = useState<number>(0);
+  const [saldoEwallet, setSaldoEwallet] = useState<number>(0);
   const [kategori, setKategori] = useState('Umum');
   const [prioritas, setPrioritas] = useState(3);
   const [catatan, setCatatan] = useState('');
@@ -42,7 +43,7 @@ export default function BudgetPage() {
   // Inline Setor/Tarik States
   const [activeForm, setActiveForm] = useState<{ id: number; type: 'setor' | 'tarik' } | null>(null);
   const [txnNominal, setTxnNominal] = useState<string>('');
-  const [txnSumber, setTxnSumber] = useState<'Bank' | 'Cash'>('Bank');
+  const [txnSumber, setTxnSumber] = useState<'Bank' | 'Cash' | 'E-Wallet'>('Bank');
   const [txnCatatan, setTxnCatatan] = useState('');
   const [txnLoading, setTxnLoading] = useState(false);
 
@@ -62,6 +63,7 @@ export default function BudgetPage() {
       const balances = computeFinancialBalances(txnRes.data || []);
       setSaldoBank(balances.saldoBank);
       setUangCash(balances.uangCash);
+      setSaldoEwallet(balances.saldoEwallet);
     } catch (e) {
       console.error(e);
     } finally {
@@ -141,7 +143,7 @@ export default function BudgetPage() {
     }
 
     if (isSetor) {
-      const currentAvailable = txnSumber === 'Bank' ? saldoBank : uangCash;
+      const currentAvailable = txnSumber === 'Bank' ? saldoBank : txnSumber === 'Cash' ? uangCash : saldoEwallet;
       if (amt > currentAvailable) {
         alert(`⚠️ Saldo ${txnSumber} tidak mencukupi!\nSaldo ${txnSumber} Anda saat ini: Rp ${currentAvailable.toLocaleString('id-ID')}\nNominal yang ingin disetor: Rp ${amt.toLocaleString('id-ID')}`);
         return;
@@ -236,7 +238,7 @@ export default function BudgetPage() {
         const todayStr = getWIBDateString();
 
         if (diff > 0) {
-          const available = syncSource === 'Bank' ? saldoBank : uangCash;
+          const available = syncSource === 'Bank' ? saldoBank : syncSource === 'Cash' ? uangCash : saldoEwallet;
           if (diff > available) {
             alert(`⚠️ Saldo ${syncSource} tidak mencukupi untuk menambah tabungan!\nSaldo saat ini: Rp ${available.toLocaleString('id-ID')}\nKebutuhan: Rp ${diff.toLocaleString('id-ID')}`);
             return;
@@ -528,17 +530,18 @@ export default function BudgetPage() {
                             <span>{activeForm.type === 'setor' ? 'Sumber Rekening' : 'Cairkan Ke'}</span>
                             {activeForm.type === 'setor' && (
                               <span className="text-[9px] text-emerald-400 font-normal">
-                                Tersedia: Rp {(txnSumber === 'Bank' ? saldoBank : uangCash).toLocaleString('id-ID')}
+                                Tersedia: Rp {(txnSumber === 'Bank' ? saldoBank : txnSumber === 'Cash' ? uangCash : saldoEwallet).toLocaleString('id-ID')}
                               </span>
                             )}
                           </label>
                           <select
                             value={txnSumber}
-                            onChange={(e) => setTxnSumber(e.target.value as 'Bank' | 'Cash')}
+                            onChange={(e) => setTxnSumber(e.target.value as 'Bank' | 'Cash' | 'E-Wallet')}
                             className="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
                           >
                             <option value="Bank">Bank / ATM (Rp {saldoBank.toLocaleString('id-ID')})</option>
                             <option value="Cash">Uang Cash (Rp {uangCash.toLocaleString('id-ID')})</option>
+                            <option value="E-Wallet">E-Wallet (Rp {saldoEwallet.toLocaleString('id-ID')})</option>
                           </select>
                         </div>
 
@@ -816,7 +819,7 @@ export default function BudgetPage() {
                         : '💰 Uang pengurangan ini dikembalikan ke rekening mana?'
                       }
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         onClick={() => setSyncSource('Bank')}
@@ -838,6 +841,17 @@ export default function BudgetPage() {
                         }`}
                       >
                         💵 Cash
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSyncSource('E-Wallet')}
+                        className={`py-1.5 px-2 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 border cursor-pointer ${
+                          syncSource === 'E-Wallet'
+                            ? 'bg-violet-500 text-white border-violet-400 shadow-[0_0_10px_rgba(139,92,246,0.3)]'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                        }`}
+                      >
+                        📱 E-Wallet
                       </button>
                       <button
                         type="button"

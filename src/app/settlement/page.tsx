@@ -23,9 +23,10 @@ export default function SettlementPage() {
   const [catatan, setCatatan] = useState('');
   const [nominal, setNominal] = useState<string>('');
   const [tenggat, setTenggat] = useState(() => getWIBDateString());
-  const [sumber, setSumber] = useState<'Bank' | 'Cash'>('Bank');
+  const [sumber, setSumber] = useState<'Bank' | 'Cash' | 'E-Wallet'>('Bank');
   const [saldoBank, setSaldoBank] = useState<number>(0);
   const [uangCash, setUangCash] = useState<number>(0);
+  const [saldoEwallet, setSaldoEwallet] = useState<number>(0);
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
@@ -52,6 +53,7 @@ export default function SettlementPage() {
         const balances = computeFinancialBalances(txnRes.data);
         setSaldoBank(balances.saldoBank);
         setUangCash(balances.uangCash);
+        setSaldoEwallet(balances.saldoEwallet);
       }
     } catch (e) {
       console.error(e);
@@ -115,7 +117,7 @@ export default function SettlementPage() {
 
   const handlePay = async (item: any) => {
     const nom = Number(item.nominal) || 0;
-    const available = item.sumber === 'Bank' ? saldoBank : uangCash;
+    const available = item.sumber === 'Bank' ? saldoBank : item.sumber === 'Cash' ? uangCash : saldoEwallet;
 
     if (nom > available) {
       const proceed = confirm(
@@ -445,11 +447,12 @@ export default function SettlementPage() {
                   <label className="text-[10px] font-semibold text-slate-400">Sumber Rekening</label>
                   <select
                     value={sumber}
-                    onChange={e => setSumber(e.target.value as 'Bank' | 'Cash')}
+                    onChange={e => setSumber(e.target.value as 'Bank' | 'Cash' | 'E-Wallet')}
                     className="bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-white focus:outline-none text-[11px]"
                   >
                     <option value="Bank">Bank / ATM</option>
                     <option value="Cash">Uang Cash</option>
+                    <option value="E-Wallet">E-Wallet</option>
                   </select>
                 </div>
 
@@ -526,6 +529,7 @@ export default function SettlementPage() {
                     >
                       <option value="Bank">Bank / ATM</option>
                       <option value="Cash">Uang Cash</option>
+                      <option value="E-Wallet">E-Wallet</option>
                     </select>
                   </div>
 
