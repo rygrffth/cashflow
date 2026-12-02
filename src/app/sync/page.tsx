@@ -482,22 +482,34 @@ export default function SyncPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-end md:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto justify-between md:justify-end">
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400">
-              <Clock className="w-3.5 h-3.5 text-emerald-400" />
+              <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>
                 Auto-Sync terakhir: <strong className="text-slate-200">{formatRelativeTimeID(lastRun?.timestamp)}</strong>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={loadInboxQueue}
-              disabled={queueLoading}
-              className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-emerald-400 transition cursor-pointer disabled:opacity-50"
-              title="Muat ulang Inbox Auto-Sync"
-            >
-              <RefreshCw className={`w-4 h-4 ${queueLoading ? 'animate-spin text-emerald-400' : ''}`} />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <a
+                href="https://github.com/rygrffth/cashflow/actions/workflows/gmail-auto-sync.yml"
+                target="_blank"
+                rel="noreferrer"
+                className="px-2.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition whitespace-nowrap"
+                title="Buka atau jalankan manual workflow di GitHub Actions"
+              >
+                <span>Run Actions</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={loadInboxQueue}
+                disabled={queueLoading}
+                className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-emerald-400 transition cursor-pointer disabled:opacity-50"
+                title="Muat ulang Inbox Auto-Sync"
+              >
+                <RefreshCw className={`w-4 h-4 ${queueLoading ? 'animate-spin text-emerald-400' : ''}`} />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -697,14 +709,16 @@ export default function SyncPage() {
           className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 cursor-pointer select-none"
           onClick={() => setShowRulesPanel(!showRulesPanel)}
         >
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-400" />
-              <span>Aturan Kategori Otomatis &amp; Dompet E-Wallet</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-400 shrink-0" />
+                <span>Aturan Kategori Otomatis &amp; Dompet E-Wallet</span>
+              </h2>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 whitespace-nowrap shrink-0">
                 {merchantRules.length} Aturan Aktif
               </span>
-            </h2>
+            </div>
             <p className="text-xs text-slate-400">
               Ajari Inbox Auto-Sync mengenali merchant langganan Anda (contoh: <code className="text-amber-300">HAQI</code> &rarr; <strong>Kos</strong>), atau ketuk tombol ✨ di baris tabel Inbox di atas.
             </p>

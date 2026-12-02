@@ -2,8 +2,8 @@ name: Gmail Bank Auto-Sync
 
 on:
   schedule:
-    # Runs automatically every 30 minutes
-    - cron: '*/30 * * * *'
+    # Runs automatically every 30 minutes at off-peak minutes (:13 and :43) to avoid GitHub's :00/:30 congestion
+    - cron: '13,43 * * * *'
   workflow_dispatch: # Allows manual trigger anytime from GitHub Actions tab
 
 concurrency:
