@@ -134,10 +134,10 @@ export default function AutoLockManager() {
 
       {/* Floating Panic Button (Only active when data is unlocked) */}
       {unlocked && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 z-40 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 z-40 animate-in fade-in zoom-in-95 duration-200">
           <button
             onClick={() => triggerLock('🛡️ Privasi berhasil dikunci')}
-            className="flex items-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-rose-950/80 text-rose-400 border border-rose-500/30 hover:border-rose-500/60 rounded-full shadow-lg backdrop-blur-md text-xs font-bold transition-all transform hover:scale-105 active:scale-95 cursor-pointer group"
+            className="flex items-center gap-2 px-3.5 py-2.5 md:px-3 md:py-2 bg-slate-900/90 hover:bg-rose-950/80 text-rose-400 border border-rose-500/30 hover:border-rose-500/60 rounded-full shadow-lg backdrop-blur-md text-xs font-bold transition-transform duration-100 active:scale-95 touch-manipulation cursor-pointer group"
             title="Klik untuk langsung mengunci privasi (Atau tekan Esc 2x)"
           >
             <Lock className="w-3.5 h-3.5 group-hover:rotate-12 transition-transform" />

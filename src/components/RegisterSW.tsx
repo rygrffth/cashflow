@@ -4,6 +4,10 @@ import { useEffect } from "react";
 
 export default function RegisterSW() {
   useEffect(() => {
+    // Enable instantaneous CSS :active states on iOS Safari / iPhone
+    const noopTouch = () => {};
+    document.addEventListener("touchstart", noopTouch, { passive: true });
+
     if (typeof window !== "undefined" && "serviceWorker" in navigator) {
       if (process.env.NODE_ENV !== "production") {
         navigator.serviceWorker.getRegistrations().then((registrations) => {
@@ -73,11 +77,20 @@ export default function RegisterSW() {
 
       if (document.readyState === "complete") {
         register();
+        return () => {
+          document.removeEventListener("touchstart", noopTouch);
+        };
       } else {
         window.addEventListener("load", register);
-        return () => window.removeEventListener("load", register);
+        return () => {
+          window.removeEventListener("load", register);
+          document.removeEventListener("touchstart", noopTouch);
+        };
       }
     }
+    return () => {
+      document.removeEventListener("touchstart", noopTouch);
+    };
   }, []);
 
   return null;

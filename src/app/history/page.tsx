@@ -66,6 +66,9 @@ export default function HistoryPage() {
 
   useEffect(() => {
     fetchHistory();
+    const handleSaved = () => fetchHistory(true);
+    window.addEventListener('transaction-saved', handleSaved);
+    return () => window.removeEventListener('transaction-saved', handleSaved);
   }, [fetchHistory]);
 
   const handleDelete = async (id: number) => {

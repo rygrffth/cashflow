@@ -72,6 +72,9 @@ export default function BudgetPage() {
 
   useEffect(() => {
     fetchTabungan();
+    const handleSaved = () => fetchTabungan(true);
+    window.addEventListener('transaction-saved', handleSaved);
+    return () => window.removeEventListener('transaction-saved', handleSaved);
   }, [fetchTabungan]);
 
   useEffect(() => {

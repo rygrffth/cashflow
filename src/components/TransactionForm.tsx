@@ -10,11 +10,13 @@ import ReceiptOcrScanner from '@/components/ReceiptOcrScanner';
 interface FormProps {
   saldoBank: number;
   uangCash: number;
+  saldoOp?: number;
   onSuccess: () => void;
   onClose?: () => void;
 }
 
-export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClose }: FormProps) {
+export default function TransactionForm({ saldoBank, uangCash, saldoOp, onSuccess, onClose }: FormProps) {
+  const displayOperasional = saldoOp !== undefined ? saldoOp : saldoBank + uangCash;
   // Loading & Feedback States
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -331,21 +333,72 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
   const currentTotalJastip = Number(titBank || 0) + Number(titCash || 0);
 
   return (
-    <div className="glass-card p-6 border-slate-700/40 space-y-5">
+    <div className="glass-card p-4 sm:p-6 border-slate-700/40 space-y-4 sm:space-y-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold tracking-tight text-emerald-400 flex items-center gap-2">
+        <h2 className="text-lg sm:text-xl font-bold tracking-tight text-emerald-400 flex items-center gap-2">
           <PlusCircle className="w-5 h-5" /> Catat Transaksi Baru
         </h2>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 -mr-1 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/60 transition cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center -mr-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/60 active:scale-90 transition cursor-pointer touch-manipulation"
             title="Tutup Form"
+            aria-label="Tutup Form"
           >
             ✕
           </button>
         )}
+      </div>
+
+      {/* Live Saldo Display: Bank, Cash & Operasional */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => setSumber('Bank')}
+          className={`p-2.5 rounded-xl border text-left transition active:scale-95 cursor-pointer touch-manipulation ${
+            sumber === 'Bank'
+              ? 'bg-emerald-500/15 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
+              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
+          }`}
+          title="Ketuk untuk pilih sumber Bank"
+        >
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            <span>🏦 Bank</span>
+            {sumber === 'Bank' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+          </p>
+          <p className={`text-xs sm:text-sm font-black mt-0.5 truncate ${saldoBank < 0 ? 'text-rose-400' : 'text-white'}`}>
+            Rp {saldoBank.toLocaleString('id-ID')}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSumber('Cash')}
+          className={`p-2.5 rounded-xl border text-left transition active:scale-95 cursor-pointer touch-manipulation ${
+            sumber === 'Cash'
+              ? 'bg-emerald-500/15 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.12)]'
+              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
+          }`}
+          title="Ketuk untuk pilih sumber Cash"
+        >
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+            <span>💵 Cash</span>
+            {sumber === 'Cash' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+          </p>
+          <p className={`text-xs sm:text-sm font-black mt-0.5 truncate ${uangCash < 0 ? 'text-rose-400' : 'text-white'}`}>
+            Rp {uangCash.toLocaleString('id-ID')}
+          </p>
+        </button>
+
+        <div className="p-2.5 rounded-xl border bg-indigo-500/10 border-indigo-500/30 text-left">
+          <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-wider truncate">
+            📊 Operasional
+          </p>
+          <p className={`text-xs sm:text-sm font-black mt-0.5 truncate ${displayOperasional < 0 ? 'text-rose-400' : 'text-indigo-200'}`}>
+            Rp {displayOperasional.toLocaleString('id-ID')}
+          </p>
+        </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -404,7 +457,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {presets.map((p, idx) => (
                 <div key={idx} className="relative inline-flex items-center">
                   <button
@@ -416,7 +469,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
                       setCatatan(p.note);
                       if (p.sumber) setSumber(p.sumber);
                     }}
-                    className="px-2.5 py-1 bg-slate-800/90 hover:bg-emerald-950/40 text-slate-300 hover:text-emerald-300 border border-slate-700/60 hover:border-emerald-500/40 rounded-lg text-[11px] font-medium transition cursor-pointer active:scale-95 shadow-sm"
+                    className="px-3 py-2 sm:py-1.5 min-h-[36px] bg-slate-800/90 hover:bg-emerald-950/40 text-slate-300 hover:text-emerald-300 border border-slate-700/60 hover:border-emerald-500/40 rounded-lg text-xs sm:text-[11px] font-medium transition cursor-pointer active:scale-95 shadow-sm touch-manipulation"
                   >
                     {p.label}
                   </button>
@@ -449,7 +502,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
           </div>
         )}
 
-        {/* Row 1: Tanggal & Tipe */}
+        {/* Row 1: Tanggal & Tipe (1-Tap Segmented Control) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
@@ -459,8 +512,8 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
               type="date"
               value={tanggal}
               onChange={(e) => setTanggal(e.target.value)}
-              onClick={(e) => (e.target as any).showPicker()}
-              className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm cursor-pointer"
+              onClick={(e) => { try { (e.target as any).showPicker?.(); } catch {} }}
+              className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm min-h-[42px] cursor-pointer"
               required
             />
           </div>
@@ -469,38 +522,61 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
             <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
               <span>📊</span> Tipe Transaksi
             </label>
-            <select
-              value={tipe}
-              onChange={(e) => {
-                const newTipe = e.target.value as 'Pengeluaran' | 'Pemasukan' | 'Transfer';
-                setTipe(newTipe);
-                if (newTipe === 'Transfer') {
-                  setKategori('Transfer Aset');
-                }
-              }}
-              className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm h-[38px]"
-            >
-              <option value="Pengeluaran">Pengeluaran</option>
-              <option value="Pemasukan">Pemasukan</option>
-              <option value="Transfer">Transfer (Bank ↔ Cash)</option>
-            </select>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700/80 min-h-[42px]">
+              {(['Pengeluaran', 'Pemasukan', 'Transfer'] as const).map((tOpt) => {
+                const isActive = tipe === tOpt;
+                const activeClass =
+                  tOpt === 'Pengeluaran'
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                    : tOpt === 'Pemasukan'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40';
+                return (
+                  <button
+                    key={tOpt}
+                    type="button"
+                    onClick={() => {
+                      setTipe(tOpt);
+                      if (tOpt === 'Transfer') {
+                        setKategori('Transfer Aset');
+                      }
+                    }}
+                    className={`rounded-lg px-2 py-1.5 text-xs font-bold border transition active:scale-95 cursor-pointer touch-manipulation ${
+                      isActive
+                        ? activeClass
+                        : 'border-transparent text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {tOpt === 'Transfer' ? 'Transfer' : tOpt}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Row 2: Sumber Dana & Kategori */}
+        {/* Row 2: Sumber Dana (1-Tap Pills) & Kategori */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
               <CreditCard className="w-3.5 h-3.5" /> {tipe === 'Transfer' ? 'Dari Sumber' : 'Sumber Dana'}
             </label>
-            <select
-              value={sumber}
-              onChange={(e) => setSumber(e.target.value as 'Bank' | 'Cash')}
-              className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm h-[38px]"
-            >
-              <option value="Bank">Bank</option>
-              <option value="Cash">Cash</option>
-            </select>
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-700/80 min-h-[42px]">
+              {(['Bank', 'Cash'] as const).map((sOpt) => (
+                <button
+                  key={sOpt}
+                  type="button"
+                  onClick={() => setSumber(sOpt)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold border transition active:scale-95 cursor-pointer touch-manipulation ${
+                    sumber === sOpt
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {sOpt === 'Bank' ? '🏦 Bank' : '💵 Cash'}
+                </button>
+              ))}
+            </div>
           </div>
 
           {tipe === 'Transfer' ? (
@@ -510,9 +586,9 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
               </label>
               <input
                 type="text"
-                value={sumber === 'Bank' ? 'Cash' : 'Bank'}
+                value={sumber === 'Bank' ? '💵 Cash' : '🏦 Bank'}
                 disabled
-                className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-slate-400 text-sm h-[38px] font-semibold cursor-not-allowed opacity-80"
+                className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-slate-300 text-sm min-h-[42px] font-semibold cursor-not-allowed opacity-85"
               />
             </div>
           ) : (
@@ -531,7 +607,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
                     setTipe('Pengeluaran');
                   }
                 }}
-                className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm h-[38px]"
+                className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-2 text-white focus:outline-none focus:border-emerald-500 text-sm min-h-[42px]"
               >
                 {KATEGORI_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
@@ -605,8 +681,8 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
                   value={tenggatWaktu}
                   min={tanggal}
                   onChange={(e) => setTenggatWaktu(e.target.value)}
-                  onClick={(e) => (e.target as any).showPicker()}
-                  className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500 text-xs h-[30px] cursor-pointer"
+                  onClick={(e) => { try { (e.target as any).showPicker?.(); } catch {} }}
+                  className="bg-slate-900/60 border border-slate-700 rounded-lg px-3 py-1.5 text-white focus:outline-none focus:border-emerald-500 text-xs min-h-[38px] cursor-pointer"
                 />
               </div>
             </div>
@@ -624,7 +700,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
             required
           />
           {/* Quick Increment Chips */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <span className="text-[10px] text-slate-400 mr-0.5">Tambah:</span>
             {[
               { label: '+10rb', val: 10000 },
@@ -640,7 +716,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
                   const curr = Number(nominal) || 0;
                   setNominal(String(curr + chip.val));
                 }}
-                className="px-2 py-0.5 bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded text-[10px] font-semibold transition active:scale-95 cursor-pointer"
+                className="px-2.5 py-1.5 sm:px-2 sm:py-1 min-h-[34px] sm:min-h-0 bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 rounded-lg text-xs sm:text-[10px] font-semibold transition active:scale-95 cursor-pointer touch-manipulation"
               >
                 {chip.label}
               </button>
@@ -649,7 +725,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
               <button
                 type="button"
                 onClick={() => setNominal('')}
-                className="px-2 py-0.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded text-[10px] font-semibold transition active:scale-95 cursor-pointer ml-auto"
+                className="px-2.5 py-1.5 sm:px-2 sm:py-1 min-h-[34px] sm:min-h-0 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/30 rounded-lg text-xs sm:text-[10px] font-semibold transition active:scale-95 cursor-pointer ml-auto touch-manipulation"
                 title="Hapus nominal"
               >
                 Reset (C)
@@ -737,7 +813,7 @@ export default function TransactionForm({ saldoBank, uangCash, onSuccess, onClos
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-slate-950 font-bold py-2.5 rounded-lg text-sm transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_4px_12px_rgba(16,185,129,0.25)] hover:shadow-[0_6px_20px_rgba(16,185,129,0.35)] disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full min-h-[48px] bg-emerald-500 hover:bg-emerald-600 active:scale-[0.98] text-slate-950 font-bold py-3 rounded-xl text-sm transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_4px_12px_rgba(16,185,129,0.25)] hover:shadow-[0_6px_20px_rgba(16,185,129,0.35)] disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
         >
           {loading ? (
             <>

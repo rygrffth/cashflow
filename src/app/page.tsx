@@ -837,10 +837,11 @@ export default function Dashboard() {
             if (e.target === e.currentTarget) setIsModalOpen(false);
           }}
         >
-          <div className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-700/60 shadow-2xl bg-slate-950/95 animate-slideUp sm:animate-scaleUp">
+          <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-700/60 shadow-2xl bg-slate-950/95 pb-[max(1rem,env(safe-area-inset-bottom))] animate-slideUp sm:animate-scaleUp">
             <TransactionForm
               saldoBank={saldoBank}
               uangCash={uangCash}
+              saldoOp={effectiveSaldoOp}
               onSuccess={() => {
                 fetchData(true);
                 setIsModalOpen(false);
@@ -876,7 +877,7 @@ export default function Dashboard() {
                   type="date"
                   value={editingTxn.tanggal}
                   onChange={e => setEditingTxn({ ...editingTxn, tanggal: e.target.value })}
-                  onClick={(e) => (e.target as any).showPicker()}
+                  onClick={(e) => { try { (e.target as any).showPicker?.(); } catch {} }}
                   className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white outline-none focus:border-emerald-500 text-xs"
                   required
                 />

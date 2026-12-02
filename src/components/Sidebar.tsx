@@ -2,9 +2,11 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { QUEUE_KEY } from '@/lib/gmailSyncQueue';
+import { computeFinancialBalances } from '@/lib/balanceUtils';
+import TransactionForm from '@/components/TransactionForm';
 import { 
   LayoutDashboard, History, Target, HandCoins, Settings, 
   CalendarRange, BarChart3, RefreshCw, Sun, Moon, Landmark, 
@@ -13,6 +15,7 @@ import {
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const normalizePath = (p: string) => p.replace(/\/$/, '') || '/';
   
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -20,6 +23,42 @@ export default function Sidebar() {
   const [isCollapsed, setIsCollapsed] = useState(false); // Desktop collapsed state
   const [isMounted, setIsMounted] = useState(false);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+
+  // Global Quick Catat Modal (used when user taps mobile Catat FAB outside Dashboard '/')
+  const [isQuickCatatOpen, setIsQuickCatatOpen] = useState(false);
+  const [quickBalances, setQuickBalances] = useState({ saldoBank: 0, uangCash: 0, saldoOp: 0 });
+
+  const openGlobalCatatModal = async () => {
+    if (normalizePath(pathname) === '/') {
+      window.dispatchEvent(new CustomEvent('open-transaction-modal'));
+      return;
+    }
+
+    setIsQuickCatatOpen(true);
+    try {
+      const [{ data: txns }, { data: settings }] = await Promise.all([
+        supabase.from('transaksi').select('tipe, sumber, nominal, kategori, status'),
+        supabase.from('settings').select('key, value').eq('key', 'subtract_settlement_from_daily').limit(1)
+      ]);
+      const allTxns = txns || [];
+      const computed = computeFinancialBalances(allTxns);
+      const bufferActive = settings?.[0]?.value === 'true';
+      const pendingSetSum = allTxns
+        .filter(t => t.kategori === 'Scheduled Settlement' && t.status === 'Pending')
+        .reduce((acc, cur) => acc + (Number(cur.nominal) || 0), 0);
+      const effectiveOp = bufferActive
+        ? Math.max(0, computed.saldoOp - pendingSetSum)
+        : computed.saldoOp;
+
+      setQuickBalances({
+        saldoBank: computed.saldoBank,
+        uangCash: computed.uangCash,
+        saldoOp: effectiveOp
+      });
+    } catch (err) {
+      console.error('Failed to fetch quick balances:', err);
+    }
+  };
 
   const fetchPendingSyncCount = useCallback(async () => {
     try {
@@ -243,11 +282,11 @@ export default function Sidebar() {
       {/* 📱 Mobile Floating Bottom Dock (Ergonomic for iPhone 13 & one-handed thumb reach) */}
       <nav 
         aria-label="Mobile Bottom Navigation"
-        className="md:hidden fixed bottom-3 inset-x-3 z-40 bg-slate-900/90 dark:bg-slate-950/90 backdrop-blur-xl border border-slate-700/60 shadow-[0_10px_25px_rgba(0,0,0,0.5)] rounded-2xl px-2 py-1.5 flex items-center justify-around mb-[env(safe-area-inset-bottom,0px)]"
+        className="md:hidden fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] inset-x-2.5 z-40 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-700/60 shadow-[0_10px_25px_rgba(0,0,0,0.5)] rounded-2xl px-1.5 py-1.5 flex items-center justify-around touch-manipulation"
       >
         <Link
           href="/"
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all ${
+          className={`flex flex-col items-center justify-center min-h-[46px] min-w-[48px] py-1.5 px-2 rounded-xl text-[10px] font-bold transition-transform duration-75 active:scale-90 touch-manipulation ${
             normalizePath(pathname) === '/' 
               ? 'text-emerald-400 bg-emerald-500/15' 
               : 'text-slate-400 hover:text-slate-200'
@@ -259,7 +298,7 @@ export default function Sidebar() {
 
         <Link
           href="/history"
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all ${
+          className={`flex flex-col items-center justify-center min-h-[46px] min-w-[48px] py-1.5 px-2 rounded-xl text-[10px] font-bold transition-transform duration-75 active:scale-90 touch-manipulation ${
             normalizePath(pathname) === '/history' 
               ? 'text-emerald-400 bg-emerald-500/15' 
               : 'text-slate-400 hover:text-slate-200'
@@ -269,14 +308,11 @@ export default function Sidebar() {
           <span>Riwayat</span>
         </Link>
 
-        {/* ➕ Quick Add Transaction FAB (Centered prominent button) */}
+        {/* ➕ Quick Add Transaction FAB (Centered prominent button, works on all routes) */}
         <button
-          onClick={() => {
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('open-transaction-modal'));
-            }
-          }}
-          className="flex flex-col items-center justify-center -mt-4 py-1.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black shadow-[0_4px_16px_rgba(16,185,129,0.4)] transition-all cursor-pointer border-2 border-slate-900"
+          type="button"
+          onClick={openGlobalCatatModal}
+          className="flex flex-col items-center justify-center -mt-4 min-h-[54px] min-w-[58px] py-1.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-90 text-slate-950 font-black shadow-[0_4px_16px_rgba(16,185,129,0.4)] transition-transform duration-75 cursor-pointer border-2 border-slate-900 touch-manipulation"
           title="Catat Transaksi Baru"
         >
           <PlusCircle className="w-6 h-6 stroke-[2.5]" />
@@ -285,7 +321,7 @@ export default function Sidebar() {
 
         <Link
           href="/budget"
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all ${
+          className={`flex flex-col items-center justify-center min-h-[46px] min-w-[48px] py-1.5 px-2 rounded-xl text-[10px] font-bold transition-transform duration-75 active:scale-90 touch-manipulation ${
             normalizePath(pathname) === '/budget' 
               ? 'text-emerald-400 bg-emerald-500/15' 
               : 'text-slate-400 hover:text-slate-200'
@@ -297,8 +333,9 @@ export default function Sidebar() {
 
         {/* 🌓 Quick Theme Toggle right at thumb */}
         <button
+          type="button"
           onClick={toggleTheme}
-          className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+          className="flex flex-col items-center justify-center min-h-[46px] min-w-[46px] py-1.5 px-2 rounded-xl text-[10px] font-bold text-slate-400 hover:text-slate-200 transition-transform duration-75 active:scale-90 cursor-pointer touch-manipulation"
           title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
         >
           {theme === 'dark' ? (
@@ -316,16 +353,46 @@ export default function Sidebar() {
 
         {/* ☰ Full Menu / Sidebar Drawer Trigger */}
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer ${
+          className={`relative flex flex-col items-center justify-center min-h-[46px] min-w-[46px] py-1.5 px-2 rounded-xl text-[10px] font-bold transition-transform duration-75 active:scale-90 cursor-pointer touch-manipulation ${
             isOpen ? 'text-emerald-400 bg-emerald-500/15' : 'text-slate-400 hover:text-slate-200'
           }`}
           title="Buka Menu Lengkap"
         >
           <Menu className="w-5 h-5 mb-0.5" />
           <span>Menu</span>
+          {pendingSyncCount > 0 && (
+            <span className="absolute top-1 right-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          )}
         </button>
       </nav>
+
+      {/* Global Transaction Modal when opened from non-Dashboard pages */}
+      {isQuickCatatOpen && (
+        <div
+          className="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 z-50 animate-fadeIn"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsQuickCatatOpen(false);
+          }}
+        >
+          <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border-t sm:border border-slate-700/60 shadow-2xl bg-slate-950/95 pb-[max(1rem,env(safe-area-inset-bottom))] animate-slideUp sm:animate-scaleUp">
+            <TransactionForm
+              saldoBank={quickBalances.saldoBank}
+              uangCash={quickBalances.uangCash}
+              saldoOp={quickBalances.saldoOp}
+              onSuccess={() => {
+                setIsQuickCatatOpen(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('transaction-saved'));
+                }
+                router.refresh();
+              }}
+              onClose={() => setIsQuickCatatOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 }
