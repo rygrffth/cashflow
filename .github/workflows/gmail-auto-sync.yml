@@ -1,0 +1,35 @@
+name: Gmail Bank Auto-Sync
+
+on:
+  schedule:
+    # Runs automatically every 30 minutes
+    - cron: '*/30 * * * *'
+  workflow_dispatch: # Allows manual trigger anytime from GitHub Actions tab
+
+concurrency:
+  group: gmail-auto-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-gmail:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install lightweight sync dependencies
+        run: npm install --no-save imapflow @supabase/supabase-js
+
+      - name: Run Gmail to Supabase Auto-Sync
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || 'https://yxcbxypqszhgfzolxpqj.supabase.co' }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl4Y2J4eXBxc3poZ2Z6b2x4cHFqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzE5MDk4ODQsImV4cCI6MjA4NzQ4NTg4NH0.AeGQj-fiQYPalqGZpZiKaEc0ZLmlog34qJW3WB8CS9A' }}
+          SYNC_LIMIT: '25'
+        run: node scripts/auto-sync-gmail.mjs
