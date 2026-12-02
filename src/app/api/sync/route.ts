@@ -106,8 +106,10 @@ function parseTransaction(body: string, subject: string) {
     || body.match(/Nominal\s*Transaksi\s*Rp\s*([\d.,]+)/i)
     || body.match(/Nominal\s*Top-?up\s*Rp\s*([\d.,]+)/i)
     || body.match(/Nominal\s*Transfer\s*Rp\s*([\d.,]+)/i)
-    || body.match(/Detail\s*pembayaran[\s\S]*?Nominal\s*Rp\s*([\d.,]+)/i)
-    || body.match(/Detail\s*pembayaran[\s\S]*?Total\s*Rp\s*([\d.,]+)/i)
+    || body.match(/Detail\s*pembayaran[\s\S]*?Total\s*Rp\.?\s*([\d.,]+)/i)
+    || body.match(/Detail\s*top-?up[\s\S]*?Total\s*Rp\.?\s*([\d.,]+)/i)
+    || body.match(/Detail\s*pembayaran[\s\S]*?Nominal\s*Rp\.?\s*([\d.,]+)/i)
+    || body.match(/Detail\s*top-?up[\s\S]*?Nominal\s*Rp\.?\s*([\d.,]+)/i)
     || body.match(/Total\s*Rp\s*([\d.,]+)/i)
     || body.match(/Nominal\s*Rp\s*([\d.,]+)/i)
     || body.match(/Rp\s*([\d.,]+)/i);
@@ -165,6 +167,7 @@ function parseTransaction(body: string, subject: string) {
   if (isBNI) {
     const isLifeGoals = /Life\s*Goals/i.test(body) || /Life\s*Goals/i.test(subject);
     const isQRIS = /bayar\s*pakai\s*QRIS|Jenis\s*transaksi\s*QRIS/i.test(body);
+    const isTopUp = /top-?up\s*berhasil|top-?up\s*e-wallet/i.test(subject + ' ' + body);
     const isTransfer = /transfer\s*berhasil|transfer\s*uang/i.test(subject + ' ' + body);
 
     if (isLifeGoals) {
@@ -189,19 +192,33 @@ function parseTransaction(body: string, subject: string) {
       if (bniTransferBankMatch) {
         const namaPenerima = bniTransferBankMatch[1].trim();
         const bankTujuan = bniTransferBankMatch[2].trim();
-        penerima = isTransfer
-          ? `Transfer: ${namaPenerima} (${bankTujuan})`
-          : `${namaPenerima} (${bankTujuan})`;
+        penerima = isTopUp
+          ? `Top-up ${bankTujuan}: ${namaPenerima}`
+          : isTransfer
+            ? `Transfer: ${namaPenerima} (${bankTujuan})`
+            : `${namaPenerima} (${bankTujuan})`;
       } else if (bniTransferBulletMatch) {
         const namaPenerima = bniTransferBulletMatch[1].trim();
-        penerima = isTransfer ? `Transfer: ${namaPenerima}` : namaPenerima;
+        penerima = isTopUp
+          ? `Top-up: ${namaPenerima}`
+          : isTransfer
+            ? `Transfer: ${namaPenerima}`
+            : namaPenerima;
       } else if (bniQrisMerchantMatch && bniQrisMerchantMatch[1].trim()) {
         const namaMerchant = bniQrisMerchantMatch[1].trim();
-        penerima = isQRIS ? `QRIS: ${namaMerchant}` : (isTransfer ? `Transfer: ${namaMerchant}` : namaMerchant);
+        penerima = isQRIS
+          ? `QRIS: ${namaMerchant}`
+          : isTopUp
+            ? `Top-up: ${namaMerchant}`
+            : isTransfer
+              ? `Transfer: ${namaMerchant}`
+              : namaMerchant;
       } else if (penerimaSegment) {
-        penerima = isQRIS ? `QRIS: ${penerimaSegment}` : penerimaSegment;
+        penerima = isQRIS ? `QRIS: ${penerimaSegment}` : isTopUp ? `Top-up: ${penerimaSegment}` : penerimaSegment;
       } else if (isQRIS) {
         penerima = 'QRIS wondr BNI';
+      } else if (isTopUp) {
+        penerima = 'Top-up wondr BNI';
       } else if (isTransfer) {
         penerima = 'Transfer wondr BNI';
       }
@@ -265,7 +282,7 @@ function parseTransaction(body: string, subject: string) {
     kategori = 'Makan';
   } else if (/\b(spbu|pertamina|shell|bp-akr|bensin|parkir|toll|tol|transport|grab|gojek|maxim)\b/i.test(lowerDesc)) {
     kategori = 'Bensin / Mobilitas';
-  } else if (/\b(shopee|spay|tokopedia|lazada|tiktok|blibli)\b/i.test(lowerDesc)) {
+  } else if (/\b(shopee|shopeepay|spay|tokopedia|lazada|tiktok|blibli)\b/i.test(lowerDesc)) {
     kategori = 'SPay';
   } else if (/\b(kos|kost|kontrakan)\b/i.test(lowerDesc)) {
     kategori = 'Kos';
