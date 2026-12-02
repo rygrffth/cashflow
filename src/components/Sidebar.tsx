@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { supabase } from '@/lib/supabase';
+import { QUEUE_KEY } from '@/lib/gmailSyncQueue';
 import { 
   LayoutDashboard, History, Target, HandCoins, Settings, 
   CalendarRange, BarChart3, RefreshCw, Sun, Moon, Landmark, 
@@ -17,6 +19,32 @@ export default function Sidebar() {
   const [isOpen, setIsOpen] = useState(false); // Mobile drawer state
   const [isCollapsed, setIsCollapsed] = useState(false); // Desktop collapsed state
   const [isMounted, setIsMounted] = useState(false);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+
+  const fetchPendingSyncCount = useCallback(async () => {
+    try {
+      const { data } = await supabase
+        .from('settings')
+        .select('value')
+        .eq('key', QUEUE_KEY)
+        .limit(1);
+      if (data && data.length > 0 && data[0].value) {
+        const parsed = JSON.parse(data[0].value);
+        setPendingSyncCount(Array.isArray(parsed) ? parsed.length : 0);
+      } else {
+        setPendingSyncCount(0);
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPendingSyncCount();
+    const handler = () => fetchPendingSyncCount();
+    window.addEventListener('gmail-queue-changed', handler);
+    return () => window.removeEventListener('gmail-queue-changed', handler);
+  }, [fetchPendingSyncCount, pathname]);
 
   // Load theme and collapsed state on mount
   useEffect(() => {
@@ -119,15 +147,16 @@ export default function Sidebar() {
           {links.map((link) => {
             const isActive = normalizePath(pathname) === normalizePath(link.href);
             const Icon = link.icon;
+            const showSyncBadge = link.href === '/sync' && pendingSyncCount > 0;
             
             return (
               <Link
                 key={link.href}
                 href={link.href}
                 onClick={() => setIsOpen(false)}
-                title={isCollapsed ? link.label : undefined}
+                title={isCollapsed ? (showSyncBadge ? `${link.label} (${pendingSyncCount} menunggu)` : link.label) : undefined}
                 className={`
-                  flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all
+                  relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all
                   ${isMounted && isCollapsed ? 'md:justify-center md:h-10 md:w-12 md:mx-auto' : 'px-4 py-2.5 gap-3.5'}
                   ${isActive 
                     ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shadow-[0_0_15px_rgba(16,185,129,0.04)]' 
@@ -135,9 +164,20 @@ export default function Sidebar() {
                 `}
               >
                 <Icon className="w-4.5 h-4.5 flex-shrink-0" />
-                <span className={`transition-all duration-300 ${isMounted && isCollapsed ? 'md:hidden md:w-0' : 'block'}`}>
+                <span className={`flex-1 transition-all duration-300 ${isMounted && isCollapsed ? 'md:hidden md:w-0' : 'block'}`}>
                   {link.label}
                 </span>
+                {showSyncBadge && (
+                  <span
+                    className={`flex items-center justify-center rounded-full bg-amber-500 text-slate-950 font-black text-[10px] leading-none shadow-sm ${
+                      isMounted && isCollapsed
+                        ? 'absolute -top-1 -right-1 min-w-[16px] h-4 px-1'
+                        : 'min-w-[20px] h-5 px-1.5'
+                    }`}
+                  >
+                    {pendingSyncCount > 99 ? '99+' : pendingSyncCount}
+                  </span>
+                )}
               </Link>
             );
           })}

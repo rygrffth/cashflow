@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import PortfolioGrid from '@/components/PortfolioGrid';
 import { JAJAN_CATEGORIES } from '@/config/categories';
@@ -8,13 +9,14 @@ import DailyLimitCard from '@/components/DailyLimitCard';
 import JajanSimulator from '@/components/JajanSimulator';
 import TransactionForm from '@/components/TransactionForm';
 import AssetAllocationChart from '@/components/AssetAllocationChart';
-import { RefreshCw, Clock, Landmark, Wallet, ListTodo, Lock, Unlock, Key, Pencil, Trash2, Target, TrendingUp, PlusCircle } from 'lucide-react';
+import { RefreshCw, Clock, Landmark, Wallet, ListTodo, Lock, Unlock, Key, Pencil, Trash2, Target, TrendingUp, PlusCircle, Inbox, ArrowRight } from 'lucide-react';
 import { getWIBDateString, parseDateParts } from '@/lib/dateUtils';
 import { calculateGajianCycle } from '@/lib/gajianUtils';
 import { computeFinancialBalances } from '@/lib/balanceUtils';
 import CurrencyInput from '@/components/CurrencyInput';
 import { isPrivacyUnlocked, isMasterAdmin, lockPrivacy, getStoredSecondaryPassword } from '@/lib/authPrivacy';
 import PrivacyUnlockModal from '@/components/PrivacyUnlockModal';
+import { PendingGmailTx, GmailSyncLastRun, QUEUE_KEY, LAST_RUN_KEY, formatRelativeTimeID } from '@/lib/gmailSyncQueue';
 
 export default function Dashboard() {
   // Loading & Data States
@@ -51,6 +53,8 @@ export default function Dashboard() {
   // Lists State
   const [todayTransactions, setTodayTransactions] = useState<any[]>([]);
   const [editingTxn, setEditingTxn] = useState<any | null>(null);
+  const [pendingGmailQueue, setPendingGmailQueue] = useState<PendingGmailTx[]>([]);
+  const [gmailLastRun, setGmailLastRun] = useState<GmailSyncLastRun | null>(null);
 
   // Transaction Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -171,6 +175,30 @@ export default function Dashboard() {
       const bufferSetting = (settingsData || []).find(s => s.key === 'subtract_settlement_from_daily');
       const bufferActive = bufferSetting ? bufferSetting.value === 'true' : false;
       setIsBufferActive(bufferActive);
+
+      // Pending Gmail Auto-Sync Queue from settings
+      const queueSetting = (settingsData || []).find(s => s.key === QUEUE_KEY);
+      if (queueSetting?.value) {
+        try {
+          const parsedQ = JSON.parse(queueSetting.value);
+          setPendingGmailQueue(Array.isArray(parsedQ) ? parsedQ : []);
+        } catch {
+          setPendingGmailQueue([]);
+        }
+      } else {
+        setPendingGmailQueue([]);
+      }
+
+      const lastRunSetting = (settingsData || []).find(s => s.key === LAST_RUN_KEY);
+      if (lastRunSetting?.value) {
+        try {
+          setGmailLastRun(JSON.parse(lastRunSetting.value));
+        } catch {
+          setGmailLastRun(null);
+        }
+      } else {
+        setGmailLastRun(null);
+      }
 
       // --- CALCULATIONS ---
       // Tabungan / Real Darurat
@@ -543,6 +571,47 @@ export default function Dashboard() {
           </div>
         </div>
       </header>
+
+      {/* Auto-Sync Gmail Pending Confirmation Banner */}
+      {pendingGmailQueue.length > 0 && (
+        <div className="glass-card p-4 border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-slate-900/70 to-emerald-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 shrink-0 mt-0.5">
+              <Inbox className="w-5 h-5" />
+            </span>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-sm font-bold text-white">
+                  {pendingGmailQueue.length} Transaksi Bank dari Gmail Menunggu Konfirmasi
+                </p>
+                {gmailLastRun?.timestamp && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-300 border border-slate-700">
+                    Auto-Sync: {formatRelativeTimeID(gmailLastRun.timestamp)}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-300">
+                Belum masuk History &amp; Saldo sebelum Anda konfirmasi:{' '}
+                <span className="text-amber-300 font-medium">
+                  {pendingGmailQueue
+                    .slice(0, 2)
+                    .map(t => `${t.catatan.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, '').slice(0, 22)} (Rp ${Number(t.nominal).toLocaleString('id-ID')})`)
+                    .join(', ')}
+                  {pendingGmailQueue.length > 2 ? `, +${pendingGmailQueue.length - 2} lainnya` : ''}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href="/sync"
+            className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition shrink-0 shadow-[0_4px_14px_rgba(245,158,11,0.25)]"
+          >
+            <span>Review &amp; Konfirmasi</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+      )}
 
       {/* Main Grid: Dashboard Modules */}
       <main className="grid grid-cols-1 lg:grid-cols-3 gap-8">

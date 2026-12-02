@@ -1,18 +1,34 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { RefreshCw, CheckCircle, Loader2, HelpCircle, ChevronDown, ChevronUp, ExternalLink, ShieldCheck } from 'lucide-react';
+import { RefreshCw, CheckCircle, Loader2, HelpCircle, ChevronDown, ChevronUp, ExternalLink, ShieldCheck, Inbox, Check, X, Clock } from 'lucide-react';
 
 import { KATEGORI_SYNC_OPTIONS as CATEGORIES } from '@/config/categories';
 import CurrencyInput from '@/components/CurrencyInput';
+import {
+  PendingGmailTx,
+  GmailSyncLastRun,
+  fetchGmailQueueState,
+  approvePendingTransactions,
+  dismissPendingTransactions,
+  formatRelativeTimeID
+} from '@/lib/gmailSyncQueue';
 
 export default function SyncPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [showGuide, setShowGuide] = useState(false);
 
-  // Sync state
+  // Auto-Sync Inbox Queue state
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [pendingQueue, setPendingQueue] = useState<PendingGmailTx[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
+  const [lastRun, setLastRun] = useState<GmailSyncLastRun | null>(null);
+  const [selectedQueueIds, setSelectedQueueIds] = useState<string[]>([]);
+  const [queueActionLoading, setQueueActionLoading] = useState(false);
+
+  // Sync state (Manual IMAP)
   const [syncEmail, setSyncEmail] = useState('');
   const [syncPassword, setSyncPassword] = useState('');
   const [syncLimit, setSyncLimit] = useState(10);
@@ -20,6 +36,91 @@ export default function SyncPage() {
   const [fetchedRows, setFetchedRows] = useState<any[]>([]);
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const [importing, setImporting] = useState(false);
+
+  const loadInboxQueue = useCallback(async () => {
+    setQueueLoading(true);
+    try {
+      const state = await fetchGmailQueueState();
+      setPendingQueue(state.queue);
+      setDismissedIds(state.dismissed);
+      setLastRun(state.lastRun);
+      setSelectedQueueIds(state.queue.map(item => item.id));
+    } catch (err: any) {
+      console.error('Failed to load Gmail queue:', err);
+      setErrorMsg(`❌ Gagal memuat antrian Auto-Sync: ${err.message || err}`);
+    } finally {
+      setQueueLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInboxQueue();
+  }, [loadInboxQueue]);
+
+  const handleUpdateQueueItem = (id: string, field: keyof PendingGmailTx, value: any) => {
+    setPendingQueue(prev =>
+      prev.map(item => (item.id === id ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleToggleQueueSelect = (id: string) => {
+    setSelectedQueueIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleQueueSelectAll = () => {
+    if (selectedQueueIds.length === pendingQueue.length) {
+      setSelectedQueueIds([]);
+    } else {
+      setSelectedQueueIds(pendingQueue.map(i => i.id));
+    }
+  };
+
+  const handleApproveItems = async (items: PendingGmailTx[]) => {
+    if (items.length === 0) return;
+    setQueueActionLoading(true);
+    setSuccessMsg('');
+    setErrorMsg('');
+    try {
+      const { inserted, skipped, remainingQueue } = await approvePendingTransactions(items, pendingQueue);
+      setPendingQueue(remainingQueue);
+      setSelectedQueueIds(prev => prev.filter(id => remainingQueue.some(r => r.id === id)));
+      if (inserted > 0) {
+        setSuccessMsg(`✅ ${inserted} transaksi berhasil masuk ke History!${skipped > 0 ? ` (${skipped} sudah ada/duplikat dilewati)` : ''}`);
+      } else {
+        setSuccessMsg(`ℹ️ ${skipped} transaksi sudah ada di History sebelumnya, antrian dibersihkan.`);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setErrorMsg(`❌ Gagal mengonfirmasi transaksi: ${err.message || err}`);
+    } finally {
+      setQueueActionLoading(false);
+    }
+  };
+
+  const handleDismissItems = async (items: PendingGmailTx[]) => {
+    if (items.length === 0) return;
+    setQueueActionLoading(true);
+    setSuccessMsg('');
+    setErrorMsg('');
+    try {
+      const { remainingQueue, updatedDismissed } = await dismissPendingTransactions(
+        items,
+        pendingQueue,
+        dismissedIds
+      );
+      setPendingQueue(remainingQueue);
+      setDismissedIds(updatedDismissed);
+      setSelectedQueueIds(prev => prev.filter(id => remainingQueue.some(r => r.id === id)));
+      setSuccessMsg(`🗑️ ${items.length} transaksi diabaikan dan tidak akan masuk History.`);
+    } catch (err: any) {
+      console.error(err);
+      setErrorMsg(`❌ Gagal mengabaikan transaksi: ${err.message || err}`);
+    } finally {
+      setQueueActionLoading(false);
+    }
+  };
 
   // Load credentials on mount (email from localStorage, password from sessionStorage for security)
   useEffect(() => {
@@ -182,8 +283,208 @@ export default function SyncPage() {
         <h1 className="text-2xl font-bold text-white">Sinkronisasi Transaksi</h1>
       </div>
 
-      {successMsg && <div className="text-xs font-bold text-emerald-400 bg-emerald-500/10 p-3 rounded">{successMsg}</div>}
-      {errorMsg && <div className="text-xs font-bold text-rose-400 bg-rose-500/10 p-3 rounded">{errorMsg}</div>}
+      {successMsg && <div className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-xl">{successMsg}</div>}
+      {errorMsg && <div className="text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/20 p-3 rounded-xl">{errorMsg}</div>}
+
+      {/* SECTION KHUSUS: INBOX AUTO-SYNC GMAIL (MENUNGGU KONFIRMASI) */}
+      <div className="glass-card p-6 border-emerald-500/30 space-y-5 relative overflow-hidden">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Inbox className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-lg font-bold text-white">Inbox Auto-Sync Gmail</h2>
+              {pendingQueue.length > 0 ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 animate-pulse">
+                  {pendingQueue.length} Perlu Konfirmasi
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  Semua Terkonfirmasi
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400">
+              Transaksi dari GitHub Actions masuk ke sini terlebih dahulu. Edit kategori/catatan bila perlu, lalu konfirmasi untuk memasukkan ke History &amp; Saldo.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-end md:self-auto">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400">
+              <Clock className="w-3.5 h-3.5 text-emerald-400" />
+              <span>
+                Auto-Sync terakhir: <strong className="text-slate-200">{formatRelativeTimeID(lastRun?.timestamp)}</strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={loadInboxQueue}
+              disabled={queueLoading}
+              className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-emerald-400 transition cursor-pointer disabled:opacity-50"
+              title="Muat ulang Inbox Auto-Sync"
+            >
+              <RefreshCw className={`w-4 h-4 ${queueLoading ? 'animate-spin text-emerald-400' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {queueLoading ? (
+          <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-400 text-xs">
+            <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+            <span>Memuat antrian transaksi Gmail...</span>
+          </div>
+        ) : pendingQueue.length === 0 ? (
+          <div className="py-8 px-4 rounded-xl bg-slate-900/40 border border-slate-800/80 text-center space-y-1.5">
+            <p className="text-sm font-bold text-slate-200">✨ Inbox bersih! Tidak ada transaksi menunggu konfirmasi.</p>
+            <p className="text-xs text-slate-400">
+              GitHub Actions mengecek notifikasi bank (Mandiri Livin&apos; &amp; BNI wondr) otomatis setiap 30 menit.
+              {lastRun && ` Terakhir dicek: ${lastRun.parsed} email terbaca, ${lastRun.queued} baru masuk antrian.`}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="overflow-x-auto rounded-xl border border-slate-800/80">
+              <table className="w-full text-left border-collapse text-xs text-slate-300">
+                <thead>
+                  <tr className="bg-slate-900/90 text-slate-400 font-semibold border-b border-slate-800">
+                    <th className="p-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={pendingQueue.length > 0 && selectedQueueIds.length === pendingQueue.length}
+                        onChange={handleToggleQueueSelectAll}
+                        className="rounded bg-slate-950 border-slate-700 text-emerald-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                      />
+                    </th>
+                    <th className="p-3">Tanggal</th>
+                    <th className="p-3">Tipe</th>
+                    <th className="p-3">Kategori</th>
+                    <th className="p-3">Nominal (Rp)</th>
+                    <th className="p-3">Catatan</th>
+                    <th className="p-3 text-right">Aksi Cepat</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {pendingQueue.map((item) => {
+                    const isChecked = selectedQueueIds.includes(item.id);
+                    return (
+                      <tr key={item.id} className={`hover:bg-slate-800/25 transition-colors ${isChecked ? 'bg-emerald-500/[0.03]' : ''}`}>
+                        <td className="p-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleQueueSelect(item.id)}
+                            className="rounded bg-slate-950 border-slate-700 text-emerald-500 focus:ring-0 w-3.5 h-3.5 cursor-pointer"
+                          />
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="date"
+                            value={item.tanggal}
+                            onChange={e => handleUpdateQueueItem(item.id, 'tanggal', e.target.value)}
+                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white text-xs w-[118px] focus:outline-none focus:border-emerald-500"
+                          />
+                        </td>
+                        <td className="p-3">
+                          <select
+                            value={item.tipe}
+                            onChange={e => handleUpdateQueueItem(item.id, 'tipe', e.target.value)}
+                            className={`bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-xs font-semibold focus:outline-none focus:border-emerald-500 ${
+                              item.tipe === 'Pemasukan' ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            <option value="Pengeluaran">Pengeluaran</option>
+                            <option value="Pemasukan">Pemasukan</option>
+                          </select>
+                        </td>
+                        <td className="p-3">
+                          <select
+                            value={item.kategori}
+                            onChange={e => handleUpdateQueueItem(item.id, 'kategori', e.target.value)}
+                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1.5 text-white text-xs focus:outline-none focus:border-emerald-500"
+                          >
+                            {CATEGORIES.map(cat => (
+                              <option key={cat} value={cat}>{cat}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-3">
+                          <CurrencyInput
+                            prefix=""
+                            placeholder="0"
+                            value={String(item.nominal)}
+                            onChangeValue={val => handleUpdateQueueItem(item.id, 'nominal', Number(val) || 0)}
+                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white text-xs w-[115px] font-bold focus:outline-none focus:border-emerald-500"
+                          />
+                        </td>
+                        <td className="p-3 min-w-[200px]">
+                          <input
+                            type="text"
+                            value={item.catatan}
+                            onChange={e => handleUpdateQueueItem(item.id, 'catatan', e.target.value)}
+                            className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-white text-xs w-full focus:outline-none focus:border-emerald-500"
+                          />
+                        </td>
+                        <td className="p-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={queueActionLoading}
+                              onClick={() => handleApproveItems([item])}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                              title="Konfirmasi & masukkan ke History"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Masuk</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={queueActionLoading}
+                              onClick={() => handleDismissItems([item])}
+                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/30 transition cursor-pointer disabled:opacity-50"
+                              title="Abaikan transaksi ini (tidak masuk History)"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 pt-1">
+              <p className="text-[11px] text-slate-400">
+                Terpilih: <strong className="text-white">{selectedQueueIds.length}</strong> dari {pendingQueue.length} transaksi
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={queueActionLoading || selectedQueueIds.length === 0}
+                  onClick={() => handleDismissItems(pendingQueue.filter(i => selectedQueueIds.includes(i.id)))}
+                  className="px-4 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-bold transition flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Abaikan ({selectedQueueIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={queueActionLoading || selectedQueueIds.length === 0}
+                  onClick={() => handleApproveItems(pendingQueue.filter(i => selectedQueueIds.includes(i.id)))}
+                  className="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shadow-[0_2px_10px_rgba(16,185,129,0.25)]"
+                >
+                  {queueActionLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle className="w-4 h-4" />
+                  )}
+                  <span>Masukkan ({selectedQueueIds.length}) ke History</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="glass-card p-6 border-slate-700/50 space-y-6">
         <div>

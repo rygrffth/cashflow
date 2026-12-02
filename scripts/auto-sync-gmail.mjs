@@ -265,6 +265,45 @@ function parseTransaction(body, subject) {
   };
 }
 
+function buildTxFingerprint(tx) {
+  const tgl = (tx.tanggal || '').trim();
+  const nom = Math.floor(Number(tx.nominal) || 0);
+  const note = (tx.catatan || '').toLowerCase().trim().slice(0, 40);
+  return `${tgl}|${nom}|${note}`;
+}
+
+async function upsertSupabaseSetting(settingsRestUrl, headers, key, jsonVal) {
+  const serialized = JSON.stringify(jsonVal);
+  const checkRes = await fetch(`${settingsRestUrl}?select=key&key=eq.${encodeURIComponent(key)}&limit=1`, {
+    method: 'GET',
+    headers
+  });
+  if (!checkRes.ok) {
+    throw new Error(`Supabase settings check error (${checkRes.status}): ${await checkRes.text()}`);
+  }
+  const existing = await checkRes.json();
+
+  if (Array.isArray(existing) && existing.length > 0) {
+    const patchRes = await fetch(`${settingsRestUrl}?key=eq.${encodeURIComponent(key)}`, {
+      method: 'PATCH',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify({ value: serialized, tipe_data: 'json' })
+    });
+    if (!patchRes.ok) {
+      throw new Error(`Supabase settings update error (${patchRes.status}): ${await patchRes.text()}`);
+    }
+  } else {
+    const postRes = await fetch(settingsRestUrl, {
+      method: 'POST',
+      headers: { ...headers, Prefer: 'return=minimal' },
+      body: JSON.stringify([{ key, value: serialized, tipe_data: 'json' }])
+    });
+    if (!postRes.ok) {
+      throw new Error(`Supabase settings insert error (${postRes.status}): ${await postRes.text()}`);
+    }
+  }
+}
+
 async function main() {
   if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
     console.error('❌ Missing GMAIL_USER or GMAIL_APP_PASSWORD in GitHub Secrets.');
@@ -341,22 +380,58 @@ async function main() {
 
   console.log(`🧾 Parsed ${parsedTransactions.length} valid transactions from Gmail.`);
 
-  if (parsedTransactions.length === 0) {
-    console.log('✅ Nothing to import. Done!');
-    return;
-  }
-
-  const minDate = parsedTransactions
-    .map((tx) => tx.tanggal)
-    .filter(Boolean)
-    .sort()[0];
-
-  const baseRestUrl = `${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1/transaksi`;
+  const restRoot = `${SUPABASE_URL.replace(/\/+$/, '')}/rest/v1`;
+  const txRestUrl = `${restRoot}/transaksi`;
+  const settingsRestUrl = `${restRoot}/settings`;
   const supabaseHeaders = {
     apikey: SUPABASE_KEY,
     Authorization: `Bearer ${SUPABASE_KEY}`,
     'Content-Type': 'application/json'
   };
+
+  // 1. Fetch existing queue & dismissed fingerprints from settings
+  const settingsRes = await fetch(
+    `${settingsRestUrl}?select=key,value&key=in.(gmail_sync_queue,gmail_sync_dismissed)`,
+    { method: 'GET', headers: supabaseHeaders }
+  );
+  if (!settingsRes.ok) {
+    throw new Error(`Supabase settings fetch error (${settingsRes.status}): ${await settingsRes.text()}`);
+  }
+  const settingsRows = await settingsRes.json();
+
+  let currentQueue = [];
+  let dismissedFingerprints = [];
+  for (const s of Array.isArray(settingsRows) ? settingsRows : []) {
+    if (!s.value) continue;
+    try {
+      const parsed = JSON.parse(s.value);
+      if (s.key === 'gmail_sync_queue' && Array.isArray(parsed)) currentQueue = parsed;
+      if (s.key === 'gmail_sync_dismissed' && Array.isArray(parsed)) dismissedFingerprints = parsed;
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  const dismissedSet = new Set(dismissedFingerprints);
+  const queuedSet = new Set(currentQueue.map((item) => item.id || buildTxFingerprint(item)));
+
+  if (parsedTransactions.length === 0) {
+    await upsertSupabaseSetting(settingsRestUrl, supabaseHeaders, 'gmail_sync_last_run', {
+      timestamp: new Date().toISOString(),
+      parsed: 0,
+      queued: 0,
+      skipped: 0,
+      pending_total: currentQueue.length
+    });
+    console.log('✅ Nothing to queue. Updated last run timestamp. Done!');
+    return;
+  }
+
+  // 2. Fetch existing transactions from `transaksi` since earliest date in batch
+  const minDate = parsedTransactions
+    .map((tx) => tx.tanggal)
+    .filter(Boolean)
+    .sort()[0];
 
   const queryParams = new URLSearchParams({
     select: 'nominal,tanggal,catatan',
@@ -367,7 +442,7 @@ async function main() {
     queryParams.set('tanggal', `gte.${minDate}`);
   }
 
-  const fetchRes = await fetch(`${baseRestUrl}?${queryParams.toString()}`, {
+  const fetchRes = await fetch(`${txRestUrl}?${queryParams.toString()}`, {
     method: 'GET',
     headers: supabaseHeaders
   });
@@ -378,12 +453,21 @@ async function main() {
   }
 
   const existingTx = await fetchRes.json();
+  const knownList = [...(Array.isArray(existingTx) ? existingTx : []), ...currentQueue];
 
-  const knownList = [...(Array.isArray(existingTx) ? existingTx : [])];
-  const newRows = [];
+  const newlyQueued = [];
   let skippedCount = 0;
+  const syncedAt = new Date().toISOString();
 
   for (const row of parsedTransactions) {
+    const fingerprint = buildTxFingerprint(row);
+
+    // Skip if already dismissed by user or already in queue
+    if (dismissedSet.has(fingerprint) || queuedSet.has(fingerprint)) {
+      skippedCount++;
+      continue;
+    }
+
     const rowCatatanClean = (row.catatan || '').toLowerCase().trim();
     const prefixMatchLength = Math.min(rowCatatanClean.length, 30);
     const rowPrefix = rowCatatanClean.slice(0, prefixMatchLength);
@@ -400,34 +484,43 @@ async function main() {
     });
 
     if (!isDup) {
-      newRows.push(row);
-      knownList.push(row); // Prevent intra-batch duplicates
+      const pendingItem = {
+        id: fingerprint,
+        tanggal: row.tanggal,
+        tipe: row.tipe,
+        kategori: row.kategori,
+        nominal: Number(row.nominal),
+        catatan: row.catatan,
+        sumber: row.sumber || 'Bank',
+        synced_at: syncedAt
+      };
+      newlyQueued.push(pendingItem);
+      knownList.push(pendingItem);
+      queuedSet.add(fingerprint);
     } else {
       skippedCount++;
     }
   }
 
-  if (newRows.length > 0) {
-    const insertRes = await fetch(baseRestUrl, {
-      method: 'POST',
-      headers: {
-        ...supabaseHeaders,
-        Prefer: 'return=minimal'
-      },
-      body: JSON.stringify(newRows)
-    });
+  const updatedQueue = [...newlyQueued, ...currentQueue].slice(0, 100);
 
-    if (!insertRes.ok) {
-      const errText = await insertRes.text();
-      throw new Error(`Supabase insert error (${insertRes.status}): ${errText}`);
-    }
-    console.log(`✅ Successfully imported ${newRows.length} new transaction(s)! (Skipped ${skippedCount} duplicate(s))`);
-    for (const r of newRows) {
+  if (newlyQueued.length > 0) {
+    await upsertSupabaseSetting(settingsRestUrl, supabaseHeaders, 'gmail_sync_queue', updatedQueue);
+    console.log(`📬 Added ${newlyQueued.length} new transaction(s) to Inbox Konfirmasi! (Skipped ${skippedCount}, Total pending: ${updatedQueue.length})`);
+    for (const r of newlyQueued) {
       console.log(`   + [${r.tanggal}] ${r.tipe} Rp ${r.nominal.toLocaleString('id-ID')} | ${r.kategori} | ${r.catatan}`);
     }
   } else {
-    console.log(`ℹ️ All ${skippedCount} transaction(s) already exist in Supabase. Nothing new to insert.`);
+    console.log(`ℹ️ No new transactions to queue (${skippedCount} already in History/Inbox/Dismissed). Total pending: ${updatedQueue.length}.`);
   }
+
+  await upsertSupabaseSetting(settingsRestUrl, supabaseHeaders, 'gmail_sync_last_run', {
+    timestamp: syncedAt,
+    parsed: parsedTransactions.length,
+    queued: newlyQueued.length,
+    skipped: skippedCount,
+    pending_total: updatedQueue.length
+  });
 }
 
 main().catch((err) => {
