@@ -16,7 +16,7 @@ import { computeFinancialBalances } from '@/lib/balanceUtils';
 import CurrencyInput from '@/components/CurrencyInput';
 import { isPrivacyUnlocked, isMasterAdmin, lockPrivacy, getStoredSecondaryPassword } from '@/lib/authPrivacy';
 import PrivacyUnlockModal from '@/components/PrivacyUnlockModal';
-import { PendingGmailTx, GmailSyncLastRun, QUEUE_KEY, LAST_RUN_KEY, formatRelativeTimeID } from '@/lib/gmailSyncQueue';
+import { PendingGmailTx, GmailSyncLastRun, QUEUE_KEY, LAST_RUN_KEY, formatRelativeTimeID, notifyGmailQueueChanged } from '@/lib/gmailSyncQueue';
 
 export default function Dashboard() {
   // Loading & Data States
@@ -330,6 +330,40 @@ export default function Dashboard() {
   // Initial load
   useEffect(() => {
     fetchData();
+  }, [fetchData]);
+
+  // Silent Gmail auto-sync check when opening the app (2-min client debounce + 10-min server cooldown)
+  useEffect(() => {
+    const SESSION_KEY = 'last_client_autosync_ping';
+    try {
+      const lastPing = Number(sessionStorage.getItem(SESSION_KEY) || 0);
+      if (Date.now() - lastPing < 2 * 60 * 1000) return;
+      sessionStorage.setItem(SESSION_KEY, String(Date.now()));
+    } catch {
+      // Ignore sessionStorage restrictions
+    }
+
+    let cancelled = false;
+    fetch('/api/auto-sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force: false })
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        if (data.queued > 0 || (data.configured && !data.skippedCooldown)) {
+          notifyGmailQueueChanged();
+          fetchData(true);
+        }
+      })
+      .catch(() => {
+        // Silent background check; ignore transient errors
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [fetchData]);
 
   const handleDeleteTxn = async (id: number) => {
